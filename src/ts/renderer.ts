@@ -28,44 +28,42 @@ const CONFIG = {
 
 // Cache the UI elements once
 const elements = {
-  app: document.querySelector('.app'),
-  loader: document.querySelector('#loader'),
-  loaderFill: document.querySelector('#loader-fill'),
-  loaderLabel: document.querySelector('#loader-label'),
-  loaderPercent: document.querySelector('#loader-percent'),
-  loaderLog: document.querySelector('#loader-log'),
-  sprite: document.querySelector('#sprite'),
-  portrait: document.querySelector('.portrait'),
-  speechToggle: document.querySelector('#speech-toggle'),
-  statusLabel: document.querySelector('#status-label'),
-  log: document.querySelector('#log'),
-  form: document.querySelector('#form'),
-  input: document.querySelector('#input'),
-  meter: document.querySelector('#voice-meter'),
-  sendBtn: document.querySelector('#form .send'),
-  micBtn: document.querySelector('#form .composer-mic'),
-  dock: document.querySelector('#dock'),
-  settings: document.querySelector('#settings'),
-  settingsPage: document.querySelector('#settings-page'),
-  settingsBack: document.querySelector('#settings-back'),
-  chips: [...document.querySelectorAll('.chip')],
+  app: document.querySelector<HTMLElement>('.app')!,
+  loader: document.querySelector<HTMLElement>('#loader')!,
+  loaderFill: document.querySelector<HTMLElement>('#loader-fill')!,
+  loaderLabel: document.querySelector<HTMLElement>('#loader-label')!,
+  loaderPercent: document.querySelector<HTMLElement>('#loader-percent')!,
+  loaderLog: document.querySelector<HTMLElement>('#loader-log')!,
+  sprite: document.querySelector<HTMLImageElement>('#sprite')!,
+  portrait: document.querySelector<HTMLElement>('.portrait')!,
+  speechToggle: document.querySelector<HTMLButtonElement>('#speech-toggle')!,
+  statusLabel: document.querySelector<HTMLElement>('#status-label')!,
+  log: document.querySelector<HTMLElement>('#log')!,
+  form: document.querySelector<HTMLFormElement>('#form')!,
+  input: document.querySelector<HTMLInputElement>('#input')!,
+  meter: document.querySelector<HTMLCanvasElement>('#voice-meter')!,
+  sendBtn: document.querySelector<HTMLButtonElement>('#form .send')!,
+  micBtn: document.querySelector<HTMLButtonElement>('#form .composer-mic')!,
+  dock: document.querySelector<HTMLButtonElement>('#dock')!,
+  settings: document.querySelector<HTMLButtonElement>('#settings')!,
+  settingsPage: document.querySelector<HTMLElement>('#settings-page')!,
+  settingsBack: document.querySelector<HTMLButtonElement>('#settings-back')!,
+  chips: [...document.querySelectorAll<HTMLElement>('.chip')],
 };
 
 // Streams each assistant response
 class CapriStreamPlayer {
-  constructor() {
-    this.ctx = null;
-    this.turnId = null;
-    this.sampleRate = 44100;
-    this.startTime = null;
-    this.nextTime = 0;
-    this.leftover = null;
-    this.ended = false;
-    this.sources = new Set();
-    this.onFinished = null;
-  }
+  ctx: AudioContext | null = null;
+  turnId: number | null = null;
+  sampleRate = 44100;
+  startTime: number | null = null;
+  nextTime = 0;
+  leftover: Uint8Array | null = null;
+  ended = false;
+  sources = new Set<AudioBufferSourceNode>();
+  onFinished: (() => void) | null = null;
 
-  start(turnId, sampleRate) {
+  start(turnId: number, sampleRate: number): void {
     this.stop();
     this.turnId = turnId;
     this.sampleRate = sampleRate;
@@ -75,7 +73,7 @@ class CapriStreamPlayer {
   }
 
   // 16-bit signed little-endian mono PCM
-  push(turnId, bytes) {
+  push(turnId: number, bytes: Uint8Array): void {
     if (turnId !== this.turnId || !this.ctx) return;
 
     let data = bytes;
@@ -112,13 +110,13 @@ class CapriStreamPlayer {
     };
   }
 
-  end(turnId) {
+  end(turnId: number): void {
     if (turnId !== this.turnId) return;
     this.ended = true;
     this.checkFinished();
   }
 
-  checkFinished() {
+  checkFinished(): void {
     if (this.ended && this.sources.size === 0) {
       this.turnId = null;
       this.onFinished?.();
@@ -126,21 +124,23 @@ class CapriStreamPlayer {
   }
 
   // Seconds played so far
-  elapsed() {
+  elapsed(): number {
     if (this.startTime === null || !this.ctx) return 0;
     return Math.max(0, this.ctx.currentTime - this.startTime);
   }
 
   // Seconds from the first sample to the end of everything scheduled
-  duration() {
+  duration(): number {
     return this.startTime === null ? 0 : this.nextTime - this.startTime;
   }
 
   // Stop the audio streaming
-  stop() {
+  stop(): void {
     for (const source of this.sources) {
       source.onended = null;
-      try { source.stop(); } catch {}
+      try {
+        source.stop();
+      } catch {}
     }
     this.sources.clear();
     this.turnId = null;
@@ -152,8 +152,8 @@ class CapriStreamPlayer {
 }
 
 // Dialogue that appears when portrait is dragged
-const dragSpeech = document.getElementById('drag-speech');
-const dragSpeechText = document.getElementById('drag-speech-text');
+const dragSpeech = document.getElementById('drag-speech')!;
+const dragSpeechText = document.getElementById('drag-speech-text')!;
 const DRAG_SPEECH_LINES = [
   'Hey, put me down!',
   'Where are you taking me?',
@@ -162,60 +162,64 @@ const DRAG_SPEECH_LINES = [
   'Unhand me, you gonk!',
   'Take me to the top of the screen!',
   'Fine, I wanted to move anyway.',
-  'Weeee. Okay, that\'s enough now.',
+  "Weeee. Okay, that's enough now.",
   'Drop me somewhere nice. Ok?',
   'This better be going somewhere good.',
 ];
 
 let lastDragSpeechIndex = -1;
 
-function showDragSpeech() {
+function showDragSpeech(): void {
   if (appState.current !== 'idle') return;
-  
-  let index;
+
+  let index: number;
 
   do {
     index = Math.floor(Math.random() * DRAG_SPEECH_LINES.length);
-  } while (
-    index === lastDragSpeechIndex &&
-    DRAG_SPEECH_LINES.length > 1
-  );
+  } while (index === lastDragSpeechIndex && DRAG_SPEECH_LINES.length > 1);
 
   lastDragSpeechIndex = index;
-  dragSpeechText.textContent = DRAG_SPEECH_LINES[index];
+  dragSpeechText.textContent = DRAG_SPEECH_LINES[index]!;
   dragSpeech.hidden = false;
 }
 
-function hideDragSpeech() {
+function hideDragSpeech(): void {
   dragSpeech.hidden = true;
 }
 
 // Which window this page is running in
 const VIEW = new URLSearchParams(location.search).get('view') || 'full';
-document.body.dataset.view = VIEW;
-const winApi = window.capriWindow;
+document.body.dataset['view'] = VIEW;
+const winApi = (window as Window & { capriWindow?: CapriWindowAPI }).capriWindow;
 
-const appState = {
+interface AppState {
+  current: string;
+  busy: boolean;
+  localRun: boolean;
+}
+
+const appState: AppState = {
   current: 'idle',
   busy: false,
   localRun: false,
 };
-const toolUsageMessages = new Map();
+const toolUsageMessages = new Map<string, HTMLElement>();
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const spritePath = (key) => `${CONFIG.ASSET_DIR}/${CONFIG.FILES[key]}.jpg`;
-const spriteUrl = (key) => new URL(spritePath(key), document.baseURI).href;
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+const spritePath = (key: string): string =>
+  `${CONFIG.ASSET_DIR}/${CONFIG.FILES[key as keyof typeof CONFIG.FILES]}.jpg`;
+const spriteUrl = (key: string): string => new URL(spritePath(key), document.baseURI).href;
 
 // Show the portrait sprite
-function showSprite(key) {
+function showSprite(key: string): void {
   elements.sprite.src = spritePath(key);
   elements.portrait.style.setProperty('--sprite', `url("${spriteUrl(key)}")`);
 }
 
 // Cache all sprites first
-const loadedSprites = [];
-function loadSprite(key) {
-  return new Promise((resolve) => {
+const loadedSprites: HTMLImageElement[] = [];
+function loadSprite(key: string): Promise<boolean> {
+  return new Promise(resolve => {
     const sprite = new Image();
     sprite.onload = () => resolve(true);
     sprite.onerror = () => resolve(false);
@@ -225,28 +229,27 @@ function loadSprite(key) {
 }
 
 // Append a line to the boot log on loading
-function logLine(text, bad = false) {
+function logLine(text: string, bad = false): void {
   const line = document.createElement('div');
   line.className = bad ? 'loader-line bad' : 'loader-line';
   line.textContent = text;
   elements.loaderLog.appendChild(line);
 
   while (elements.loaderLog.children.length > 6) {
-    elements.loaderLog.firstChild.remove();
+    elements.loaderLog.firstChild?.remove();
   }
 }
 
 // Advance the loading meter as we progress
-function setLoaderProgress(done, total) {
+function setLoaderProgress(done: number, total: number): void {
   const fraction = done / total;
-  elements.loaderFill.style.setProperty('--progress', fraction);
-  elements.loaderPercent.textContent =
-    `${String(Math.round(fraction * 100)).padStart(3, '0')}%`;
+  elements.loaderFill.style.setProperty('--progress', String(fraction));
+  elements.loaderPercent.textContent = `${String(Math.round(fraction * 100)).padStart(3, '0')}%`;
 }
 
 // Wait for key to start
-function waitForStart() {
-  return new Promise((resolve) => {
+function waitForStart(): Promise<void> {
+  return new Promise(resolve => {
     const go = () => {
       window.removeEventListener('keydown', go);
       window.removeEventListener('pointerdown', go);
@@ -258,14 +261,15 @@ function waitForStart() {
 }
 
 // Start the loading screen initially
-async function runLoadingScreen() {
-  const settingsPromise = window.capriSettings.get().then(
-    (settings) => ({ ok: true, settings }),
-    (error) => ({ ok: false, error })
+async function runLoadingScreen(): Promise<void> {
+  const capriSettings = (window as unknown as { capriSettings: CapriSettingsAPI }).capriSettings;
+  const settingsPromise = capriSettings.get().then(
+    settings => ({ ok: true as const, settings }),
+    (error: unknown) => ({ ok: false as const, error })
   );
   const assetTasks = [
-    ...Object.keys(CONFIG.FILES).map((key) => ({
-      label: `sprite/${CONFIG.FILES[key]}`,
+    ...Object.keys(CONFIG.FILES).map(key => ({
+      label: `sprite/${CONFIG.FILES[key as keyof typeof CONFIG.FILES]}`,
       run: loadSprite(key),
     })),
     {
@@ -298,9 +302,8 @@ async function runLoadingScreen() {
   elements.loaderLabel.textContent = 'Initializing model';
 
   const warmupOk = await Promise.race([
-    window.capri?.warmup
-      ? window.capri.warmup().catch(() => false)
-      : Promise.resolve(true),
+    (window as unknown as { capri?: CapriAPI }).capri?.warmup?.().catch(() => false) ??
+      Promise.resolve(true),
     sleep(CONFIG.WARMUP_TIMEOUT_MS).then(() => false),
   ]);
 
@@ -313,13 +316,12 @@ async function runLoadingScreen() {
   let startInMini = false;
   const startupSettings = await settingsPromise;
   if (!startupSettings.ok) {
-    const errorMessage = startupSettings.error?.message
-      || String(startupSettings.error);
+    const errorMessage =
+      startupSettings.error instanceof Error
+        ? startupSettings.error.message
+        : String(startupSettings.error);
     console.error('Failed to load startup settings:', startupSettings.error);
-    logLine(
-      `> settings/startup ... FAILED (${errorMessage})`,
-      true
-    );
+    logLine(`> settings/startup ... FAILED (${errorMessage})`, true);
   } else {
     requireStart = startupSettings.settings.requireStart === true;
     startInMini = startupSettings.settings.startInMini === true;
@@ -342,17 +344,18 @@ async function runLoadingScreen() {
 let isDraggingPortrait = false;
 
 // Switch the app mood
-function setState(nextState, broadcast = true) {
+function setState(nextState: AppState['current'], broadcast = true): void {
   appState.current = nextState;
   elements.dock.disabled = nextState !== 'idle';
   elements.settings.disabled = nextState !== 'idle';
-  document.body.dataset.state = nextState;
+  document.body.dataset['state'] = nextState;
 
   if (!isDraggingPortrait) {
     showSprite(nextState);
   }
 
-  elements.statusLabel.textContent = CONFIG.LABELS[nextState];
+  elements.statusLabel.textContent =
+    CONFIG.LABELS[nextState as keyof typeof CONFIG.LABELS] || nextState;
 
   elements.sprite.classList.remove('glitch');
 
@@ -365,23 +368,26 @@ function setState(nextState, broadcast = true) {
 }
 
 // Sprite blink animation
-function blinkLoop() {
-  setTimeout(async () => {
-    if (appState.current === 'idle' && !isDraggingPortrait) {
-      showSprite('blink');
-      await sleep(250);
-      
+function blinkLoop(): void {
+  setTimeout(
+    async () => {
       if (appState.current === 'idle' && !isDraggingPortrait) {
-        showSprite('idle');
+        showSprite('blink');
+        await sleep(250);
+
+        if (appState.current === 'idle' && !isDraggingPortrait) {
+          showSprite('idle');
+        }
       }
-    }
-    
-    blinkLoop();
-  }, 2500 + Math.random() * 3000);
+
+      blinkLoop();
+    },
+    2500 + Math.random() * 3000
+  );
 }
 
 // Create a chat bubble
-function addMessage(who, text = '') {
+function addMessage(who: string, text = ''): HTMLElement {
   document.querySelector('#empty')?.remove();
 
   const message = document.createElement('div');
@@ -394,7 +400,15 @@ function addMessage(who, text = '') {
 }
 
 // Update the tool status
-function updateToolUsage({ id, label, active }) {
+function updateToolUsage({
+  id,
+  label,
+  active,
+}: {
+  id: string;
+  label: string;
+  active: boolean;
+}): void {
   const existingMessage = toolUsageMessages.get(id);
   existingMessage?.remove();
   toolUsageMessages.delete(id);
@@ -405,25 +419,8 @@ function updateToolUsage({ id, label, active }) {
   toolUsageMessages.set(id, message);
 }
 
-// Type each message into the log gradually
-async function typeOut(element, text, durationMs = null) {
-  element.classList.add('typing');
-
-  const typeMs = Number.isFinite(durationMs) && durationMs > 0
-    ? durationMs / Math.max(1, text.length)
-    : CONFIG.TYPE_MS;
-
-  for (const char of text) {
-    element.textContent += char;
-    elements.log.scrollTop = elements.log.scrollHeight;
-    await sleep(typeMs);
-  }
-
-  element.classList.remove('typing');
-}
-
 // Lock the UI during a response
-function setBusy(isBusy) {
+function setBusy(isBusy: boolean): void {
   appState.busy = isBusy;
   elements.input.disabled = isBusy;
   elements.sendBtn.disabled = isBusy;
@@ -434,45 +431,53 @@ function setBusy(isBusy) {
   }
 }
 
-const ask = window.capri?.ask
-  ? (query) => window.capri.ask(query, { speak: true })
-  : async (query) => {
+const ask = (window as Window & { capri?: CapriAPI }).capri
+  ? (query: string) => (window as Window & { capri: CapriAPI }).capri.ask(query, { speak: true })
+  : async (query: string) => {
       await sleep(2000);
       return { text: `Demo mode. You asked: "${query}".` };
     };
 
 // Stream text and audio
 const player = new CapriStreamPlayer();
-const speech = { pending: false };
+const speech = {
+  pending: false,
+  turnId: null as number | null,
+  latestTurnId: 0,
+};
+let wakeReveal: (() => void) | null = null;
 
 // Text shown with audio
 const reveal = {
   text: '',
   shown: 0,
-  element: null,
+  element: null as HTMLElement | null,
   complete: false,
   noAudio: false,
 };
 
 // Reset the reveal animation state
-function resetReveal() {
+function resetReveal(): void {
   reveal.text = '';
   reveal.shown = 0;
   reveal.element = null;
   reveal.complete = false;
   reveal.noAudio = false;
+  speech.pending = false;
+  speech.turnId = null;
 }
 
-function finishSpeech() {
+function finishSpeech(): void {
   speech.pending = false;
   reveal.noAudio = true;
+  wakeReveal?.();
 }
 
 player.onFinished = finishSpeech;
 
 // Speech on/off toggle on the portrait
 const speechSetting = { enabled: true };
-function applySpeechSetting(enabled) {
+function applySpeechSetting(enabled: boolean): void {
   speechSetting.enabled = enabled;
 
   const button = elements.speechToggle;
@@ -489,15 +494,15 @@ function applySpeechSetting(enabled) {
 }
 
 // Initialize the speech toggle button
-function initSpeechToggle() {
+function initSpeechToggle(): void {
   const button = elements.speechToggle;
 
   // Keep clicks off the portrait's drag, click and double click handlers
   for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'dblclick']) {
-    button.addEventListener(type, (event) => event.stopPropagation());
+    button.addEventListener(type, event => event.stopPropagation());
   }
 
-  button.addEventListener('contextmenu', (event) => {
+  button.addEventListener('contextmenu', event => {
     event.preventDefault();
     event.stopPropagation();
   });
@@ -507,7 +512,9 @@ function initSpeechToggle() {
     button.disabled = true;
 
     try {
-      const result = await window.capriSettings.setSpeechEnabled(next);
+      const capriSettings = (window as unknown as { capriSettings: CapriSettingsAPI })
+        .capriSettings;
+      const result = await capriSettings.setSpeechEnabled(next);
       applySpeechSetting(result.speechEnabled);
     } catch (error) {
       console.error('Failed to change the speech setting:', error);
@@ -519,42 +526,60 @@ function initSpeechToggle() {
   // Stay in sync with the other windows
   winApi?.onSpeechEnabled(applySpeechSetting);
 
-  window.capriSettings.get().then(
-    (settings) => applySpeechSetting(settings.speechEnabled !== false),
-    (error) => console.error('Failed to load the speech setting:', error)
+  const capriSettings = (window as unknown as { capriSettings: CapriSettingsAPI }).capriSettings;
+  capriSettings.get().then(
+    settings => applySpeechSetting(settings.speechEnabled !== false),
+    error => console.error('Failed to load the speech setting:', error)
   );
 }
 
 // Start playing audio
-window.capri?.onAudioStart?.(({ turnId, sampleRate }) => {
+(window as Window & { capri?: CapriAPI }).capri?.onAudioStart?.(({ turnId, sampleRate }) => {
+  if (!appState.localRun || turnId < speech.latestTurnId) return;
+  if (speech.turnId !== null && turnId < speech.turnId) return;
+
+  speech.latestTurnId = turnId;
+  speech.turnId = turnId;
   speech.pending = true;
   player.start(turnId, sampleRate);
+  wakeReveal?.();
 });
 
 // Push audio chunk
-window.capri?.onAudioChunk?.(({ turnId, chunk }) => player.push(turnId, chunk));
+(window as Window & { capri?: CapriAPI }).capri?.onAudioChunk?.(({ turnId, chunk }) => {
+  const wasUnstarted = player.startTime === null;
+  player.push(turnId, chunk);
+  if (wasUnstarted && player.startTime !== null) wakeReveal?.();
+});
 
 // Audio finished
-window.capri?.onAudioEnd?.(({ turnId }) => player.end(turnId));
+(window as Window & { capri?: CapriAPI }).capri?.onAudioEnd?.(({ turnId }) => player.end(turnId));
 
 // Error in audio
-window.capri?.onAudioError?.(({ error }) => {
+(window as Window & { capri?: CapriAPI }).capri?.onAudioError?.(({ turnId, error }) => {
+  if (speech.turnId !== turnId) return;
+
   console.error('Fish Audio failed:', error);
   player.stop();
   finishSpeech();
 });
 
 // Collect text
-window.capri?.onTextDelta?.(({ text }) => {
-  if (!appState.localRun || typeof text !== 'string') return;
+(window as Window & { capri?: CapriAPI }).capri?.onTextDelta?.(({ turnId, text }) => {
+  if (!appState.localRun || typeof text !== 'string' || turnId < speech.latestTurnId) return;
+  if (speech.turnId !== null && turnId < speech.turnId) return;
+
+  speech.latestTurnId = turnId;
+  speech.turnId = turnId;
   reveal.text = text;
 
   // The answer has started arriving, so show Ready until the voice begins
   if (appState.current === 'think' && text.trim()) setState('eureka');
+  wakeReveal?.();
 });
 
 // Keep adding text
-function renderReveal(count) {
+function renderReveal(count: number): void {
   if (count <= reveal.shown) return;
 
   if (!reveal.element) {
@@ -568,22 +593,33 @@ function renderReveal(count) {
   elements.log.scrollTop = elements.log.scrollHeight;
 }
 
-// Type in sync with audio
-function runReveal() {
-  return new Promise((resolve) => {
-    const began = performance.now();
-    let last = began;
+// Type in sync with audio without idle timer spin
+function runReveal(): Promise<void> {
+  return new Promise(resolve => {
+    let last = performance.now();
+    let frameTimer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
+
+    const cleanup = () => {
+      settled = true;
+      wakeReveal = null;
+      if (frameTimer !== null) clearTimeout(frameTimer);
+      clearTimeout(timeoutTimer);
+    };
+
+    const timeoutTimer = setTimeout(() => {
+      if (settled) return;
+      player.stop();
+      finishSpeech();
+    }, CONFIG.SPEECH_TIMEOUT_MS);
 
     const tick = () => {
+      if (settled) return;
+      frameTimer = null;
+
       const now = performance.now();
       const dt = now - last;
       last = now;
-
-      // Finish if end signal never arrives
-      if (now - began > CONFIG.SPEECH_TIMEOUT_MS) {
-        player.stop();
-        finishSpeech();
-      }
 
       const length = reveal.text.length;
       let target = reveal.shown;
@@ -596,20 +632,37 @@ function runReveal() {
 
         // All audio has been generated
         const total = player.ended ? player.duration() : 0;
-        target = total > 0
-          ? Math.round(length * Math.min(1, elapsed / total))
-          : Math.round(elapsed * CONFIG.SPEECH_CHARS_PER_SEC);
+        target =
+          total > 0
+            ? Math.round(length * Math.min(1, elapsed / total))
+            : Math.round(elapsed * CONFIG.SPEECH_CHARS_PER_SEC);
       }
 
       renderReveal(Math.min(length, Math.max(reveal.shown, target)));
 
       if (reveal.complete && reveal.shown >= length && !speech.pending) {
         reveal.element?.classList.remove('typing');
+        cleanup();
         resolve();
         return;
       }
 
-      setTimeout(tick, 16);
+      const needsTimer =
+        (reveal.noAudio && reveal.shown < length) || (!reveal.noAudio && player.startTime !== null);
+
+      if (needsTimer) {
+        frameTimer = setTimeout(tick, 16);
+      }
+    };
+
+    wakeReveal = () => {
+      if (settled) return;
+      if (frameTimer !== null) {
+        clearTimeout(frameTimer);
+        frameTimer = null;
+      }
+      last = performance.now();
+      tick();
     };
 
     tick();
@@ -617,7 +670,7 @@ function runReveal() {
 }
 
 // Send a user prompt and render result
-async function handleRequest(rawQuery) {
+async function handleRequest(rawQuery: string): Promise<void> {
   const query = rawQuery.trim();
   if (!query || appState.busy) return;
 
@@ -629,7 +682,7 @@ async function handleRequest(rawQuery) {
   if (!speechSetting.enabled) reveal.noAudio = true;
   player.stop();
   const revealed = runReveal();
-  let responseText;
+  let responseText = '';
   setState('think');
 
   // Update the GUI when Capri replies
@@ -638,7 +691,7 @@ async function handleRequest(rawQuery) {
     responseText = text;
   } catch (error) {
     console.error('Assistant request failed in the chat window:', error);
-    responseText = "Ugh, something went sideways on my end. Give it another shot, choom.";
+    responseText = 'Ugh, something went sideways on my end. Give it another shot, choom.';
     reveal.noAudio = true;
   }
 
@@ -652,6 +705,7 @@ async function handleRequest(rawQuery) {
   reveal.text = responseText;
   if (!speech.pending) reveal.noAudio = true;
   reveal.complete = true;
+  wakeReveal?.();
 
   await revealed;
 
@@ -672,23 +726,24 @@ const VOICE = {
 const voice = {
   active: false,
   stopRequested: false,
-  recorder: null,
-  stream: null,
-  audioCtx: null,
-  analyser: null,
+  recorder: null as MediaRecorder | null,
+  stream: null as MediaStream | null,
+  audioCtx: null as AudioContext | null,
+  analyser: null as AnalyserNode | null,
   raf: 0,
-  maxTimer: 0,
-  chunks: [],
-  levels: [],
+  maxTimer: 0 as number | ReturnType<typeof setTimeout>,
+  chunks: [] as Blob[],
+  levels: [] as number[],
   recordingError: false,
   lastBar: 0,
 };
 
 // Live voice input meter
-function drawMeter(now) {
+function drawMeter(now: number): void {
   const { meter } = elements;
   if (!voice.analyser) return;
   const ctx = meter.getContext('2d');
+  if (!ctx) return;
   const data = new Uint8Array(voice.analyser.fftSize);
   voice.analyser.getByteTimeDomainData(data);
 
@@ -724,7 +779,7 @@ function drawMeter(now) {
 }
 
 // Show voice input meter
-function showMeter(show) {
+function showMeter(show: boolean): void {
   const { meter, input } = elements;
   if (show) {
     // Match the input's size before hiding it
@@ -741,12 +796,10 @@ function showMeter(show) {
 }
 
 // Update mic button state
-function setMicActive(active) {
+function setMicActive(active: boolean): void {
   elements.micBtn.classList.toggle('recording', active);
   elements.micBtn.setAttribute('aria-pressed', String(active));
-  elements.micBtn.title = active
-    ? 'Stop recording and send'
-    : 'Start voice recording';
+  elements.micBtn.title = active ? 'Stop recording and send' : 'Start voice recording';
   elements.micBtn.setAttribute(
     'aria-label',
     active ? 'Stop recording and send' : 'Start voice recording'
@@ -754,29 +807,29 @@ function setMicActive(active) {
 }
 
 // Update GUI when audio sent
-function releaseAudio() {
+function releaseAudio(): void {
   cancelAnimationFrame(voice.raf);
   clearTimeout(voice.maxTimer);
-  voice.stream?.getTracks().forEach((track) => track.stop());
+  voice.stream?.getTracks().forEach(track => track.stop());
   voice.audioCtx?.close().catch(() => {});
   voice.stream = voice.audioCtx = voice.analyser = voice.recorder = null;
   showMeter(false);
 }
 
 // Return type of audio
-function getRecorderOptions() {
+function getRecorderOptions(): MediaRecorderOptions | undefined {
   const mimeType = [
     'audio/webm;codecs=opus',
     'audio/webm',
     'audio/ogg;codecs=opus',
     'audio/mp4',
-  ].find((type) => MediaRecorder.isTypeSupported(type));
+  ].find(type => MediaRecorder.isTypeSupported(type));
 
   return mimeType ? { mimeType } : undefined;
 }
 
 // Begin recording and update GUI
-async function startRecording() {
+async function startRecording(): Promise<void> {
   if (voice.active || appState.busy) return;
   voice.active = true;
   voice.stopRequested = false;
@@ -790,13 +843,17 @@ async function startRecording() {
     voice.active = false;
     releaseAudio();
     console.error('Failed to access the microphone:', error);
-    const message = error.name === 'NotAllowedError' || error.name === 'SecurityError'
-      ? 'Allow microphone access to use voice input'
-      : error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError'
-        ? 'No microphone found'
-        : error.name === 'NotReadableError' || error.name === 'TrackStartError'
-          ? 'Microphone is busy or unavailable'
-          : 'Could not start the microphone';
+    const message =
+      (error as { name?: string }).name === 'NotAllowedError' ||
+      (error as { name?: string }).name === 'SecurityError'
+        ? 'Allow microphone access to use voice input'
+        : (error as { name?: string }).name === 'NotFoundError' ||
+            (error as { name?: string }).name === 'DevicesNotFoundError'
+          ? 'No microphone found'
+          : (error as { name?: string }).name === 'NotReadableError' ||
+              (error as { name?: string }).name === 'TrackStartError'
+            ? 'Microphone is busy or unavailable'
+            : 'Could not start the microphone';
     elements.input.placeholder = message;
     setTimeout(() => {
       elements.input.placeholder = 'Type a request';
@@ -822,19 +879,20 @@ async function startRecording() {
       voice.audioCtx.createMediaStreamSource(voice.stream).connect(voice.analyser);
     } catch (error) {
       console.warn('Audio meter unavailable; recording will continue:', error);
-      voice.audioCtx?.close().catch((closeError) =>
-        console.warn('Failed to close the audio meter:', closeError)
-      );
+      voice.audioCtx
+        ?.close()
+        .catch(closeError => console.warn('Failed to close the audio meter:', closeError));
       voice.audioCtx = voice.analyser = null;
     }
 
     voice.recorder = new MediaRecorder(voice.stream, getRecorderOptions());
-    voice.recorder.ondataavailable = (event) => {
+    voice.recorder.ondataavailable = event => {
       if (event.data.size > 0) voice.chunks.push(event.data);
     };
-    voice.recorder.onerror = (event) => {
+    voice.recorder.onerror = event => {
+      const recorderError = (event as Event & { error?: DOMException }).error;
       voice.recordingError = true;
-      console.error('Audio recording failed:', event.error);
+      console.error('Audio recording failed:', recorderError);
       voice.active = false;
       releaseAudio();
       elements.input.placeholder = 'Recording failed. Try again, choom.';
@@ -860,7 +918,7 @@ async function startRecording() {
 }
 
 // Stop recording and update GUI
-function stopRecording() {
+function stopRecording(): void {
   if (!voice.active) return;
   if (!voice.recorder) {
     voice.stopRequested = true;
@@ -871,7 +929,7 @@ function stopRecording() {
 }
 
 // Finish recording and update GUI
-async function finishRecording() {
+async function finishRecording(): Promise<void> {
   if (voice.recordingError) {
     voice.recordingError = false;
     releaseAudio();
@@ -897,7 +955,7 @@ async function finishRecording() {
   elements.input.placeholder = 'Transcribing...';
 
   try {
-    const result = await window.capri.transcribe({
+    const result = await (window as Window & { capri: CapriAPI }).capri.transcribe({
       audio: await blob.arrayBuffer(),
       mimeType: blob.type,
     });
@@ -921,8 +979,7 @@ async function finishRecording() {
     }
   } catch (error) {
     console.error('Voice transcription failed:', error);
-    elements.input.placeholder =
-      'Transcription failed. Give it another shot, choom.';
+    elements.input.placeholder = 'Transcription failed. Give it another shot, choom.';
     setTimeout(() => {
       elements.input.placeholder = 'Type a request';
     }, 4000);
@@ -931,7 +988,7 @@ async function finishRecording() {
 }
 
 // Initialize mic button
-function initVoiceInput() {
+function initVoiceInput(): void {
   const mic = elements.micBtn;
 
   mic.addEventListener('click', () => {
@@ -939,12 +996,12 @@ function initVoiceInput() {
     if (voice.active) stopRecording();
     else startRecording();
   });
-  mic.addEventListener('contextmenu', (event) => event.preventDefault());
+  mic.addEventListener('contextmenu', event => event.preventDefault());
 }
 
 // Bind the form, buttons, and window events
-function bindEvents() {
-  elements.form.addEventListener('submit', (event) => {
+function bindEvents(): void {
+  elements.form.addEventListener('submit', event => {
     event.preventDefault();
     const query = elements.input.value;
     elements.input.value = '';
@@ -956,35 +1013,28 @@ function bindEvents() {
 const DRAG_THRESHOLD_PX = 4;
 const CLICK_DELAY_MS = 220;
 
-const waitFrames = (count) =>
-  new Promise((resolve) => {
-    const tick = () => (--count <= 0 ? resolve() : requestAnimationFrame(tick));
-    requestAnimationFrame(tick);
-  });
-
 // Initialize the mini view window
-function initPortraitMode() {
-  const target = document.querySelector('.portrait-wrap');
-  let start = null;
+function initPortraitMode(): void {
+  const target = document.querySelector<HTMLElement>('.portrait-wrap')!;
+  let start: { x: number; y: number } | null = null;
   let dragging = false;
-  let clickTimer = null;
+  let clickTimer: ReturnType<typeof setTimeout> | null = null;
 
-  function updateDragSprite() {
+  function updateDragSprite(): void {
     if (VIEW !== 'portrait' || appState.current !== 'idle') return;
 
     if (isDraggingPortrait) {
       showSprite('drag');
-    } else if (appState.current === 'think') {
-      showSprite('think');
     } else {
       showSprite(appState.current);
     }
   }
+
   // Stop the browser from starting its own image drag
-  target.addEventListener('dragstart', (event) => event.preventDefault());
+  target.addEventListener('dragstart', event => event.preventDefault());
 
   // Drag when pointer is held down
-  target.addEventListener('pointerdown', (event) => {
+  target.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
     target.setPointerCapture(event.pointerId);
     start = { x: event.screenX, y: event.screenY };
@@ -993,7 +1043,7 @@ function initPortraitMode() {
   });
 
   // Drag when the pointer is moved
-  target.addEventListener('pointermove', (event) => {
+  target.addEventListener('pointermove', event => {
     if (!start) return;
 
     const dx = event.screenX - start.x;
@@ -1013,7 +1063,7 @@ function initPortraitMode() {
   });
 
   // Stop dragging
-  function finishPress(isClickAllowed) {
+  function finishPress(isClickAllowed: boolean): void {
     if (!start) return;
 
     const wasDrag = dragging;
@@ -1030,7 +1080,7 @@ function initPortraitMode() {
     if (wasDrag || !isClickAllowed) return;
 
     // Wait for double click
-    clearTimeout(clickTimer);
+    clearTimeout(clickTimer!);
     clickTimer = setTimeout(() => winApi?.toggleChat(), CLICK_DELAY_MS);
   }
 
@@ -1040,40 +1090,40 @@ function initPortraitMode() {
 
   // Go to full view on double click
   target.addEventListener('dblclick', () => {
-    clearTimeout(clickTimer);
+    clearTimeout(clickTimer!);
     winApi?.showFull();
   });
 
   // Handle context menu
-  target.addEventListener('contextmenu', (event) => {
+  target.addEventListener('contextmenu', event => {
     event.preventDefault();
     winApi?.showMenu();
   });
 
   // Handle ignore mouse
-  let ignoring = null;
-  const setIgnore = (value) => {
+  let ignoring: boolean | null = null;
+  const setIgnore = (value: boolean) => {
     if (ignoring === value) return;
     ignoring = value;
     winApi?.setIgnoreMouse(value);
   };
   setIgnore(true);
-  document.addEventListener('mousemove', (event) => {
+  document.addEventListener('mousemove', event => {
     if (start) return;
-    setIgnore(!event.target.closest('.portrait-wrap'));
+    setIgnore(!(event.target as Element | null)?.closest('.portrait-wrap'));
   });
 }
 
 // Initialize chat window in mini view
-function initChatWindow() {
+function initChatWindow(): void {
   winApi?.onFocus(() => elements.input.focus());
-  document.addEventListener('keydown', (event) => {
+  document.addEventListener('keydown', event => {
     if (event.key === 'Escape') winApi?.closeChat();
   });
 }
 
 // Initialize view switching logic
-function initViewSwitching() {
+function initViewSwitching(): void {
   elements.dock.textContent = VIEW === 'full' ? 'Mini view' : 'Full view';
   elements.settings.addEventListener('click', showSettingsPage);
   elements.settingsBack.addEventListener('click', () => {
@@ -1090,14 +1140,14 @@ function initViewSwitching() {
   winApi?.onToolUsage(updateToolUsage);
 
   // Copy state from another window
-  winApi?.onState((state) => {
+  winApi?.onState(state => {
     if (appState.localRun) return;
     setState(state, false);
     setBusy(state !== 'idle');
   });
 
   // Update the messages UI
-  winApi?.onSync((items) => {
+  winApi?.onSync(items => {
     if (appState.localRun || !items.length) return;
     elements.log.replaceChildren();
     items.forEach(({ who, text }) => addMessage(who, text));
@@ -1108,17 +1158,17 @@ function initViewSwitching() {
 }
 
 // Reveal the settings panel
-function showSettingsPage() {
+function showSettingsPage(): void {
   elements.app.hidden = true;
   elements.settingsPage.hidden = false;
-  document.body.dataset.view = 'settings';
+  document.body.dataset['view'] = 'settings';
 }
 
 // Hide the settings panel
-function hideSettingsPage() {
+function hideSettingsPage(): void {
   elements.settingsPage.hidden = true;
   elements.app.hidden = false;
-  document.body.dataset.view = VIEW;
+  document.body.dataset['view'] = VIEW;
 }
 
 initViewSwitching();
@@ -1134,3 +1184,148 @@ runLoadingScreen().then(() => {
   elements.input.focus();
   blinkLoop();
 });
+
+// Type declarations for window.capri, window.capriWindow, window.capriSettings
+interface CapriAPI {
+  warmup: () => Promise<boolean>;
+  ask: (query: string, options?: { speak?: boolean }) => Promise<{ text: string; turnId: number }>;
+  transcribe: (audio: {
+    audio: ArrayBuffer;
+    mimeType: string;
+  }) => Promise<{ text: string; error?: string }>;
+  speak: (text: string) => Promise<Uint8Array>;
+  stopSpeech: () => void;
+  onTextDelta: (callback: (payload: { turnId: number; text: string }) => void) => void;
+  onAudioStart: (callback: (payload: { turnId: number; sampleRate: number }) => void) => void;
+  onAudioChunk: (callback: (payload: { turnId: number; chunk: Uint8Array }) => void) => void;
+  onAudioEnd: (callback: (payload: { turnId: number }) => void) => void;
+  onAudioError: (callback: (payload: { turnId: number; error: string }) => void) => void;
+}
+
+interface CapriWindowAPI {
+  showFull: () => void;
+  showPortrait: () => void;
+  closeSettings: () => void;
+  toggleChat: () => void;
+  closeChat: () => void;
+  dragStart: () => void;
+  dragMove: () => void;
+  dragEnd: () => void;
+  setIgnoreMouse: (ignore: boolean) => void;
+  showMenu: () => void;
+  sendState: (state: string) => void;
+  onState: (callback: (state: string) => void) => void;
+  onSync: (callback: (transcript: Array<{ who: 'you' | 'capri'; text: string }>) => void) => void;
+  onToolUsage: (
+    callback: (toolUsage: { id: string; label: string; active: boolean }) => void
+  ) => void;
+  onFocus: (callback: () => void) => void;
+  onSettingsOpen: (callback: () => void) => void;
+  onSettingsClose: (callback: () => void) => void;
+  onSpeechEnabled: (callback: (enabled: boolean) => void) => void;
+}
+
+interface CapriSettingsAPI {
+  get: () => Promise<{
+    userName: string;
+    requireStart: boolean;
+    startInMini: boolean;
+    groqApiKey: string;
+    fishApiKey: string;
+    fishVoiceId: string;
+    braveApiKey: string;
+    groqTextModels: string[];
+    groqVoiceModels: string[];
+    fishTtsModels: string[];
+    speechEnabled: boolean;
+    timeZone: string;
+    startDirectory: string;
+    defaultStartDirectory: string;
+    gamePaths: string[];
+    softwarePaths: string[];
+    gameExecutableNicknames: Record<string, string>;
+    softwareExecutableNicknames: Record<string, string>;
+    groqTextModel: string;
+    groqVoiceModel: string;
+    hasBraveApiKey: boolean;
+    hasFishApiKey: boolean;
+  }>;
+  setGroqApiKey: (apiKey: string) => Promise<{
+    groqTextModel: string;
+    groqTextModels: string[];
+    groqVoiceModel: string;
+    groqVoiceModels: string[];
+    fishTtsModels: string[];
+  }>;
+  setBraveApiKey: (apiKey: string) => Promise<{ hasBraveApiKey: boolean }>;
+  setGroqTextModels: (models: string[]) => Promise<{
+    groqTextModel: string;
+    groqTextModels: string[];
+    groqVoiceModel: string;
+    groqVoiceModels: string[];
+    fishTtsModels: string[];
+  }>;
+  setGroqVoiceModels: (models: string[]) => Promise<{
+    groqTextModel: string;
+    groqTextModels: string[];
+    groqVoiceModel: string;
+    groqVoiceModels: string[];
+    fishTtsModels: string[];
+  }>;
+  setFishApiKey: (apiKey: string) => Promise<{ hasFishApiKey: boolean }>;
+  setFishVoiceId: (voiceId: string) => Promise<{ fishVoiceId: string }>;
+  setFishTtsModels: (models: string[]) => Promise<{ fishTtsModels: string[] }>;
+  setUserName: (userName: string) => Promise<{ userName: string }>;
+  setRequireStart: (requireStart: boolean) => Promise<{ requireStart: boolean }>;
+  setStartInMini: (startInMini: boolean) => Promise<{ startInMini: boolean }>;
+  selectStartDirectory: () => Promise<string[]>;
+  setStartDirectory: (directory: string) => Promise<{ startDirectory: string }>;
+  setExecutableNickname: (
+    category: 'game' | 'software',
+    executablePath: string,
+    nickname: string
+  ) => Promise<{
+    userName: string;
+    requireStart: boolean;
+    startInMini: boolean;
+    groqApiKey: string;
+    fishApiKey: string;
+    fishVoiceId: string;
+    braveApiKey: string;
+    groqTextModels: string[];
+    groqVoiceModels: string[];
+    fishTtsModels: string[];
+    speechEnabled: boolean;
+    timeZone: string;
+    startDirectory: string;
+    gamePaths: string[];
+    softwarePaths: string[];
+    gameExecutableNicknames: Record<string, string>;
+    softwareExecutableNicknames: Record<string, string>;
+  }>;
+  selectGamePaths: () => Promise<string[]>;
+  setGamePaths: (paths: string[]) => Promise<string[]>;
+  selectSoftwarePaths: () => Promise<string[]>;
+  selectExecutables: () => Promise<string[]>;
+  setSoftwarePaths: (paths: string[]) => Promise<string[]>;
+  setSpeechEnabled: (enabled: boolean) => Promise<{ speechEnabled: boolean }>;
+  setTimeZone: (timeZone: string) => Promise<{
+    userName: string;
+    requireStart: boolean;
+    startInMini: boolean;
+    groqApiKey: string;
+    fishApiKey: string;
+    fishVoiceId: string;
+    braveApiKey: string;
+    groqTextModels: string[];
+    groqVoiceModels: string[];
+    fishTtsModels: string[];
+    speechEnabled: boolean;
+    timeZone: string;
+    startDirectory: string;
+    gamePaths: string[];
+    softwarePaths: string[];
+    gameExecutableNicknames: Record<string, string>;
+    softwareExecutableNicknames: Record<string, string>;
+  }>;
+}

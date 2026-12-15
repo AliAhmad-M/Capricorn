@@ -1,598 +1,722 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; script-src 'self'">
-  <title>Capricorn</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../css/style.css">
-</head>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; script-src 'self'"
+    />
+    <title>Capricorn</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../css/style.css" />
+  </head>
 
-<body data-state="idle">  
-  <!-- Loading screen -->
-  <div id="loader" class="loader" aria-label="Loading">
-    <div class="loader-grid"></div>
+  <body data-state="idle">
+    <!-- Loading screen -->
+    <div id="loader" class="loader" aria-label="Loading">
+      <div class="loader-grid"></div>
 
-    <div class="loader-box">
-      <h1 class="loader-title" data-text="CAPRICORN">CAPRICORN</h1>
+      <div class="loader-box">
+        <h1 class="loader-title" data-text="CAPRICORN">CAPRICORN</h1>
 
-      <div class="loader-bar"><div id="loader-fill" class="loader-fill"></div></div>
-      <div class="loader-meta">
-        <span id="loader-label" role="status">Loading assets</span>
-        <span id="loader-percent">000%</span>
+        <div class="loader-bar"><div id="loader-fill" class="loader-fill"></div></div>
+        <div class="loader-meta">
+          <span id="loader-label" role="status">Loading assets</span>
+          <span id="loader-percent">000%</span>
+        </div>
+
+        <div id="loader-log" class="loader-log" aria-hidden="true"></div>
+        <p class="loader-start">Press any key</p>
       </div>
-
-      <div id="loader-log" class="loader-log" aria-hidden="true"></div>
-      <p class="loader-start">Press any key</p>
     </div>
-  </div>
 
-  <main id="app" class="app">
-    <!-- Portrait section -->
-    <section class="side">
-      <div id="drag-speech" class="drag-speech" role="status" aria-live="polite" hidden>
-        <span id="drag-speech-text"></span>
-      </div>
-      <div class="portrait-wrap">
-        <div class="frame">
-          <div class="frame-inner portrait">
-            <img id="sprite" class="sprite" src="../../assets/idle.jpg" alt="Capricorn" draggable="false">
-            <div class="ghost ghost-c" aria-hidden="true"></div>
-            <div class="ghost ghost-r" aria-hidden="true"></div>
-            <div class="sweep"></div>
-          </div>
+    <main id="app" class="app">
+      <!-- Portrait section -->
+      <section class="side">
+        <div id="drag-speech" class="drag-speech" role="status" aria-live="polite" hidden>
+          <span id="drag-speech-text"></span>
         </div>
-        <button id="speech-toggle" class="speech-toggle" type="button"
-        aria-pressed="true" aria-label="Turn speech off" title="Turn speech off">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M11 5 6 9H3v6h3l5 4z"/>
-            <path class="speech-wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
-            <path class="speech-mute" d="m16 9 5 6m0-6-5 6"/>
-          </svg>
-        </button>
-      </div>
-      <div class="status" role="status" aria-live="polite">
-        <span class="dot"></span>
-        <span id="status-label">Idle</span>
-      </div>
-    </section>
-
-    <!-- Conversation panel -->
-    <section class="main">
-      <div class="frame quiet panel-frame">
-        <div class="frame-inner panel">
-          <div class="panel-bar">
-            <span class="panel-title">CAPRICORN</span>
-            <div class="panel-actions">
-              <button id="dock" class="small-button" type="button"></button>
-              <button id="settings" class="small-button settings-button" type="button" aria-label="Settings" title="Settings">
-                <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <circle cx="12" cy="12" r="3"/>
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33h-.08a1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51h-.08a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82v-.08a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1v-.08a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-                </svg>
-              </button>
+        <div class="portrait-wrap">
+          <div class="frame">
+            <div class="frame-inner portrait">
+              <img
+                id="sprite"
+                class="sprite"
+                src="../../assets/idle.jpg"
+                alt="Capricorn"
+                draggable="false"
+              />
+              <div class="ghost ghost-c" aria-hidden="true"></div>
+              <div class="ghost ghost-r" aria-hidden="true"></div>
+              <div class="sweep"></div>
             </div>
           </div>
-          <div id="log" class="log" aria-live="polite">
-            <p id="empty" class="empty">
-              Talk to Capri.
-            </p>
-          </div>
-          <form id="form" class="composer" autocomplete="off">
-            <input id="input" type="text" placeholder="Type a request" aria-label="Request">
-            <canvas id="voice-meter" class="voice-meter" hidden aria-hidden="true"></canvas>
-            <button class="send" type="submit" aria-label="Send request" title="Send">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="M2 21 23 12 2 3v7l15 2-15 2z"/>
-              </svg>
-            </button>
-            <button class="composer-mic" type="button" aria-label="Start voice recording"
-                    aria-pressed="false" title="Start voice recording">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <rect x="9" y="3" width="6" height="12" rx="3"/>
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/>
-              </svg>
-            </button>
-          </form>
+          <button
+            id="speech-toggle"
+            class="speech-toggle"
+            type="button"
+            aria-pressed="true"
+            aria-label="Turn speech off"
+            title="Turn speech off"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M11 5 6 9H3v6h3l5 4z" />
+              <path class="speech-wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+              <path class="speech-mute" d="m16 9 5 6m0-6-5 6" />
+            </svg>
+          </button>
         </div>
-      </div>
-    </section>
-  </main>
+        <div class="status" role="status" aria-live="polite">
+          <span class="dot"></span>
+          <span id="status-label">Idle</span>
+        </div>
+      </section>
 
-  <!-- Settings page -->
-  <main id="settings-page" class="settings-app" hidden>
-    <div class="frame quiet settings-frame">
-      <section class="frame-inner settings-panel">
-        <header class="settings-header">
-          <div>
-            <span class="panel-title">SYSTEM SETTINGS</span>
-            <p class="settings-page-description">
-              Configure Capri's API, behavior, and tool-related settings.
-            </p>
-          </div>
-          <button id="settings-back" class="small-button" type="button">Back to Capricorn</button>
-        </header>
-        <section class="settings-user">
-          <div class="settings-section-heading">
-            <h2 class="settings-section-title">Your name</h2>
-            <p class="settings-section-description">
-              Capri will use this when addressing you. Leave it blank to go without a name.
-            </p>
-          </div>
-          <label class="settings-field" for="user-name">
-            <span class="settings-field-label">Name <span class="settings-optional">(Optional)</span></span>
-            <input id="user-name" class="settings-text-input" type="text"
-                   name="user-name" autocomplete="name" maxlength="60"
-                   placeholder="Enter your name">
-          </label>
-          <p id="user-name-status" class="settings-status" role="status" aria-live="polite"></p>
-        </section>
-        <section class="settings-user">
-          <div class="settings-startup-row">
-            <div class="settings-section-heading">
-              <h2 class="settings-section-title">Startup</h2>
-              <p class="settings-section-description">
-                Wait for a key or click before opening Capri.
-              </p>
-            </div>
-            <label class="settings-checkbox-field" for="require-start"
-                   aria-label="Wait for a key or click before opening Capri">
-              <input id="require-start" class="settings-checkbox" type="checkbox"
-                     name="require-start" disabled>
-            </label>
-          </div>
-          <p id="require-start-status" class="settings-status" role="status" aria-live="polite"></p>
-        </section>
-        <section class="settings-user">
-          <div class="settings-startup-row">
-            <div class="settings-section-heading">
-              <h2 class="settings-section-title">Start in mini view</h2>
-              <p class="settings-section-description">
-                Switch to the mini portrait once Capri finishes loading.
-              </p>
-            </div>
-            <label class="settings-checkbox-field" for="start-in-mini"
-                   aria-label="Start in mini view">
-              <input id="start-in-mini" class="settings-checkbox" type="checkbox"
-                     name="start-in-mini" disabled>
-            </label>
-          </div>
-          <p id="start-in-mini-status" class="settings-status" role="status" aria-live="polite"></p>
-        </section>
-        <section class="settings-user">
-          <div class="settings-section-heading">
-            <h2 class="settings-section-title">API Settings</h2>
-          </div>
-          <div class="settings-input-save-row">
-            <label class="settings-field" for="groq-api-key">
-              <span class="settings-field-label">Groq API key</span>
-              <span class="settings-secret-input">
-                <input id="groq-api-key" class="settings-text-input" type="password"
-                       name="groq-api-key" autocomplete="off" placeholder="Enter key">
-                <button id="toggle-groq-api-key" class="settings-secret-toggle" type="button"
-                        aria-label="Show API key" title="Show API key" aria-pressed="false">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                    <path class="settings-secret-eye-slash" d="m3 3 18 18"/>
-                  </svg>
-                </button>
-              </span>
-            </label>
-            <button id="save-groq-api-key" class="settings-add-path settings-save-button"
-                    type="button" disabled>
-              Save API key
-            </button>
-          </div>
-          <p id="groq-api-key-status" class="settings-status" role="status" aria-live="polite"></p>
-          <div class="settings-model-settings">
-            <div class="settings-field">
-              <span class="settings-field-label">
-                Text models
-                <span class="settings-optional">(Priority order, maximum 3)</span>
-              </span>
-
-              <div
-                id="groq-text-models"
-                class="settings-model-list"
-                data-model-label="Text"
-                aria-label="Text models"
-              ></div>
-
-              <button
-                id="add-groq-text-model"
-                class="settings-add-path settings-add-path-secondary settings-model-add"
-                type="button"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Add model</span>
-              </button>
-            </div>
-
-            <button
-              id="save-groq-text-model"
-              class="settings-add-path settings-save-button"
-              type="button"
-              disabled
-            >
-              Save models
-            </button>
-          </div>
-
-          <p
-            id="groq-text-model-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <div class="settings-model-settings">
-            <div class="settings-field">
-              <span class="settings-field-label">
-                Voice models
-                <span class="settings-optional">(Priority order, maximum 3)</span>
-              </span>
-
-              <div
-                id="groq-voice-models"
-                class="settings-model-list"
-                data-model-label="Voice"
-                aria-label="Voice models"
-              ></div>
-
-              <button
-                id="add-groq-voice-model"
-                class="settings-add-path settings-add-path-secondary settings-model-add"
-                type="button"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Add model</span>
-              </button>
-            </div>
-
-            <button
-              id="save-groq-voice-model"
-              class="settings-add-path settings-save-button"
-              type="button"
-              disabled
-            >
-              Save models
-            </button>
-          </div>
-          <p
-            id="groq-voice-model-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <div class="settings-input-save-row">
-            <label class="settings-field" for="fish-api-key">
-              <span class="settings-field-label">Fish Audio API key
-                <span class="settings-optional">(Optional, for TTS)</span>
-              </span>
-              <span class="settings-secret-input">
-                <input
-                  id="fish-api-key"
-                  class="settings-text-input"
-                  type="password"
-                  name="fish-api-key"
-                  autocomplete="off"
-                  placeholder="Enter key"
+      <!-- Conversation panel -->
+      <section class="main">
+        <div class="frame quiet panel-frame">
+          <div class="frame-inner panel">
+            <div class="panel-bar">
+              <span class="panel-title">CAPRICORN</span>
+              <div class="panel-actions">
+                <button id="dock" class="small-button" type="button"></button>
+                <button
+                  id="settings"
+                  class="small-button settings-button"
+                  type="button"
+                  aria-label="Settings"
+                  title="Settings"
                 >
-                <button id="toggle-fish-api-key" class="settings-secret-toggle" type="button"
-                        aria-label="Show API key" title="Show API key" aria-pressed="false">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                    <path class="settings-secret-eye-slash" d="m3 3 18 18"/>
+                  <svg
+                    class="settings-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <circle cx="12" cy="12" r="3" />
+                    <path
+                      d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33h-.08a1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51h-.08a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82v-.08a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1v-.08a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+                    />
                   </svg>
                 </button>
-              </span>
-            </label>
-            <button
-              id="save-fish-api-key"
-              class="settings-add-path settings-save-button"
-              type="button"
-              disabled
-            >
-              Save API key
-            </button>
-          </div>
-          <p
-            id="fish-api-key-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <div class="settings-model-settings">
-            <div class="settings-field">
-              <span class="settings-field-label">
-                TTS models
-                <span class="settings-optional">(Priority order, maximum 3)</span>
-              </span>
-
-              <div
-                id="fish-tts-models"
-                class="settings-model-list"
-                data-model-label="TTS"
-                aria-label="TTS models"
-              ></div>
-
+              </div>
+            </div>
+            <div id="log" class="log" aria-live="polite">
+              <p id="empty" class="empty">Talk to Capri.</p>
+            </div>
+            <form id="form" class="composer" autocomplete="off">
+              <input id="input" type="text" placeholder="Type a request" aria-label="Request" />
+              <canvas id="voice-meter" class="voice-meter" hidden aria-hidden="true"></canvas>
+              <button class="send" type="submit" aria-label="Send request" title="Send">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M2 21 23 12 2 3v7l15 2-15 2z" />
+                </svg>
+              </button>
               <button
-                id="add-fish-tts-model"
-                class="settings-add-path settings-add-path-secondary settings-model-add"
+                class="composer-mic"
                 type="button"
-                disabled
+                aria-label="Start voice recording"
+                aria-pressed="false"
+                title="Start voice recording"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
+                  <rect x="9" y="3" width="6" height="12" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8" />
                 </svg>
-                <span>Add model</span>
               </button>
-            </div>
-
-            <button
-              id="save-fish-tts-model"
-              class="settings-add-path settings-save-button"
-              type="button"
-              disabled
-            >
-              Save models
-            </button>
+            </form>
           </div>
+        </div>
+      </section>
+    </main>
 
-          <p
-            id="fish-tts-model-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <div class="settings-input-save-row">
-            <label class="settings-field" for="fish-voice-id">
-              <span class="settings-field-label">
-                Fish Audio Voice ID
-                <span class="settings-optional">(Optional)</span>
-              </span>
+    <!-- Settings page -->
+    <main id="settings-page" class="settings-app" hidden>
+      <div class="frame quiet settings-frame">
+        <section class="frame-inner settings-panel">
+          <header class="settings-header">
+            <div>
+              <span class="panel-title">SYSTEM SETTINGS</span>
+              <p class="settings-page-description">
+                Configure Capri's API, behavior, and tool-related settings.
+              </p>
+            </div>
+            <button id="settings-back" class="small-button" type="button">Back to Capricorn</button>
+          </header>
+          <section class="settings-user">
+            <div class="settings-section-heading">
+              <h2 class="settings-section-title">Your name</h2>
+              <p class="settings-section-description">
+                Capri will use this when addressing you. Leave it blank to go without a name.
+              </p>
+            </div>
+            <label class="settings-field" for="user-name">
+              <span class="settings-field-label"
+                >Name <span class="settings-optional">(Optional)</span></span
+              >
               <input
-                id="fish-voice-id"
+                id="user-name"
                 class="settings-text-input"
                 type="text"
-                name="fish-voice-id"
-                autocomplete="off"
-                placeholder="Leave blank to use Capri's default voice"
-                maxlength="256"
-              >
+                name="user-name"
+                autocomplete="name"
+                maxlength="60"
+                placeholder="Enter your name"
+              />
             </label>
+            <p id="user-name-status" class="settings-status" role="status" aria-live="polite"></p>
+          </section>
+          <section class="settings-user">
+            <div class="settings-startup-row">
+              <div class="settings-section-heading">
+                <h2 class="settings-section-title">Startup</h2>
+                <p class="settings-section-description">
+                  Wait for a key or click before opening Capri.
+                </p>
+              </div>
+              <label
+                class="settings-checkbox-field"
+                for="require-start"
+                aria-label="Wait for a key or click before opening Capri"
+              >
+                <input
+                  id="require-start"
+                  class="settings-checkbox"
+                  type="checkbox"
+                  name="require-start"
+                  disabled
+                />
+              </label>
+            </div>
+            <p
+              id="require-start-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </section>
+          <section class="settings-user">
+            <div class="settings-startup-row">
+              <div class="settings-section-heading">
+                <h2 class="settings-section-title">Start in mini view</h2>
+                <p class="settings-section-description">
+                  Switch to the mini portrait once Capri finishes loading.
+                </p>
+              </div>
+              <label
+                class="settings-checkbox-field"
+                for="start-in-mini"
+                aria-label="Start in mini view"
+              >
+                <input
+                  id="start-in-mini"
+                  class="settings-checkbox"
+                  type="checkbox"
+                  name="start-in-mini"
+                  disabled
+                />
+              </label>
+            </div>
+            <p
+              id="start-in-mini-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </section>
+          <section class="settings-user">
+            <div class="settings-section-heading">
+              <h2 class="settings-section-title">API Settings</h2>
+            </div>
+            <div class="settings-input-save-row">
+              <label class="settings-field" for="groq-api-key">
+                <span class="settings-field-label">Groq API key</span>
+                <span class="settings-secret-input">
+                  <input
+                    id="groq-api-key"
+                    class="settings-text-input"
+                    type="password"
+                    name="groq-api-key"
+                    autocomplete="off"
+                    placeholder="Enter key"
+                  />
+                  <button
+                    id="toggle-groq-api-key"
+                    class="settings-secret-toggle"
+                    type="button"
+                    aria-label="Show API key"
+                    title="Show API key"
+                    aria-pressed="false"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                      <path class="settings-secret-eye-slash" d="m3 3 18 18" />
+                    </svg>
+                  </button>
+                </span>
+              </label>
+              <button
+                id="save-groq-api-key"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save API key
+              </button>
+            </div>
+            <p
+              id="groq-api-key-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+            <div class="settings-model-settings">
+              <div class="settings-field">
+                <span class="settings-field-label">
+                  Text models
+                  <span class="settings-optional">(Priority order, maximum 3)</span>
+                </span>
 
-            <button
-              id="save-fish-voice-id"
-              class="settings-add-path settings-save-button"
-              type="button"
-              disabled
-            >
-              Save voice ID
-            </button>
-          </div>
-          <p
-            id="fish-voice-id-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <div class="settings-input-save-row">
-            <label class="settings-field" for="brave-api-key">
-              <span class="settings-field-label">Brave API key <span class="settings-optional">(Optional)</span></span>
-              <span class="settings-secret-input">
-                <input id="brave-api-key" class="settings-text-input" type="password"
-                       name="brave-api-key" autocomplete="off" placeholder="Enter key">
-                <button id="toggle-brave-api-key" class="settings-secret-toggle" type="button"
-                        aria-label="Show API key" title="Show API key" aria-pressed="false">
+                <div
+                  id="groq-text-models"
+                  class="settings-model-list"
+                  data-model-label="Text"
+                  aria-label="Text models"
+                ></div>
+
+                <button
+                  id="add-groq-text-model"
+                  class="settings-add-path settings-add-path-secondary settings-model-add"
+                  type="button"
+                  disabled
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                    <path class="settings-secret-eye-slash" d="m3 3 18 18"/>
+                    <path d="M12 5v14M5 12h14" />
                   </svg>
+                  <span>Add model</span>
                 </button>
+              </div>
+
+              <button
+                id="save-groq-text-model"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save models
+              </button>
+            </div>
+
+            <p
+              id="groq-text-model-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+            <div class="settings-model-settings">
+              <div class="settings-field">
+                <span class="settings-field-label">
+                  Voice models
+                  <span class="settings-optional">(Priority order, maximum 3)</span>
+                </span>
+
+                <div
+                  id="groq-voice-models"
+                  class="settings-model-list"
+                  data-model-label="Voice"
+                  aria-label="Voice models"
+                ></div>
+
+                <button
+                  id="add-groq-voice-model"
+                  class="settings-add-path settings-add-path-secondary settings-model-add"
+                  type="button"
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Add model</span>
+                </button>
+              </div>
+
+              <button
+                id="save-groq-voice-model"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save models
+              </button>
+            </div>
+            <p
+              id="groq-voice-model-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+            <div class="settings-input-save-row">
+              <label class="settings-field" for="fish-api-key">
+                <span class="settings-field-label"
+                  >Fish Audio API key
+                  <span class="settings-optional">(Optional, for TTS)</span>
+                </span>
+                <span class="settings-secret-input">
+                  <input
+                    id="fish-api-key"
+                    class="settings-text-input"
+                    type="password"
+                    name="fish-api-key"
+                    autocomplete="off"
+                    placeholder="Enter key"
+                  />
+                  <button
+                    id="toggle-fish-api-key"
+                    class="settings-secret-toggle"
+                    type="button"
+                    aria-label="Show API key"
+                    title="Show API key"
+                    aria-pressed="false"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                      <path class="settings-secret-eye-slash" d="m3 3 18 18" />
+                    </svg>
+                  </button>
+                </span>
+              </label>
+              <button
+                id="save-fish-api-key"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save API key
+              </button>
+            </div>
+            <p
+              id="fish-api-key-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+            <div class="settings-model-settings">
+              <div class="settings-field">
+                <span class="settings-field-label">
+                  TTS models
+                  <span class="settings-optional">(Priority order, maximum 3)</span>
+                </span>
+
+                <div
+                  id="fish-tts-models"
+                  class="settings-model-list"
+                  data-model-label="TTS"
+                  aria-label="TTS models"
+                ></div>
+
+                <button
+                  id="add-fish-tts-model"
+                  class="settings-add-path settings-add-path-secondary settings-model-add"
+                  type="button"
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Add model</span>
+                </button>
+              </div>
+
+              <button
+                id="save-fish-tts-model"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save models
+              </button>
+            </div>
+
+            <p
+              id="fish-tts-model-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+            <div class="settings-input-save-row">
+              <label class="settings-field" for="fish-voice-id">
+                <span class="settings-field-label">
+                  Fish Audio Voice ID
+                  <span class="settings-optional">(Optional)</span>
+                </span>
+                <input
+                  id="fish-voice-id"
+                  class="settings-text-input"
+                  type="text"
+                  name="fish-voice-id"
+                  autocomplete="off"
+                  placeholder="Leave blank to use Capri's default voice"
+                  maxlength="256"
+                />
+              </label>
+
+              <button
+                id="save-fish-voice-id"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save voice ID
+              </button>
+            </div>
+            <p
+              id="fish-voice-id-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+            <div class="settings-input-save-row">
+              <label class="settings-field" for="brave-api-key">
+                <span class="settings-field-label"
+                  >Brave API key <span class="settings-optional">(Optional)</span></span
+                >
+                <span class="settings-secret-input">
+                  <input
+                    id="brave-api-key"
+                    class="settings-text-input"
+                    type="password"
+                    name="brave-api-key"
+                    autocomplete="off"
+                    placeholder="Enter key"
+                  />
+                  <button
+                    id="toggle-brave-api-key"
+                    class="settings-secret-toggle"
+                    type="button"
+                    aria-label="Show API key"
+                    title="Show API key"
+                    aria-pressed="false"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                      <path class="settings-secret-eye-slash" d="m3 3 18 18" />
+                    </svg>
+                  </button>
+                </span>
+              </label>
+              <button
+                id="save-brave-api-key"
+                class="settings-add-path settings-save-button"
+                type="button"
+                disabled
+              >
+                Save API key
+              </button>
+            </div>
+            <p
+              id="brave-api-key-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </section>
+          <section class="settings-path">
+            <div class="settings-path-header">
+              <div class="settings-section-heading">
+                <h2 class="settings-section-title">Video Games</h2>
+                <p class="settings-section-description">
+                  Choose where Capri should look for installed games, or add executable files
+                  directly.
+                </p>
+              </div>
+
+              <div class="settings-path-actions">
+                <button id="add-game-paths" class="settings-add-path" type="button" disabled>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Add folder</span>
+                </button>
+                <button
+                  id="add-game-executables"
+                  class="settings-add-path settings-add-path-secondary"
+                  type="button"
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Add executable</span>
+                </button>
+              </div>
+            </div>
+
+            <ul
+              id="game-paths-list"
+              class="settings-path-list"
+              aria-label="Configured game libraries"
+            >
+              <li class="settings-path-empty settings-path-loading">Loading libraries...</li>
+            </ul>
+
+            <p id="game-paths-status" class="settings-status" role="status" aria-live="polite"></p>
+          </section>
+          <section class="settings-path">
+            <div class="settings-path-header">
+              <div class="settings-section-heading">
+                <h2 class="settings-section-title">Softwares</h2>
+                <p class="settings-section-description">
+                  Choose where Capri should look for installed software, or add executable files
+                  directly.
+                </p>
+              </div>
+
+              <div class="settings-path-actions">
+                <button id="add-software-paths" class="settings-add-path" type="button" disabled>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Add folder</span>
+                </button>
+                <button
+                  id="add-software-executables"
+                  class="settings-add-path settings-add-path-secondary"
+                  type="button"
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Add executable</span>
+                </button>
+              </div>
+            </div>
+
+            <ul
+              id="software-paths-list"
+              class="settings-path-list"
+              aria-label="Configured software folders"
+            >
+              <li class="settings-path-empty settings-path-loading">Loading software folders...</li>
+            </ul>
+
+            <p
+              id="software-paths-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </section>
+          <section class="settings-path">
+            <div class="settings-path-header">
+              <div class="settings-section-heading">
+                <h2 class="settings-section-title">Capri folder</h2>
+                <p class="settings-section-description">
+                  Choose the default folder Capri's file tools start in. Defaults to your Windows
+                  user folder.
+                </p>
+              </div>
+
+              <div class="settings-path-actions">
+                <button
+                  id="choose-start-directory"
+                  class="settings-add-path"
+                  type="button"
+                  disabled
+                >
+                  Edit folder
+                </button>
+
+                <button
+                  id="reset-start-directory"
+                  class="settings-add-path settings-add-path-secondary"
+                  type="button"
+                  disabled
+                >
+                  Use default
+                </button>
+              </div>
+            </div>
+            <ul
+              id="start-directory-list"
+              class="settings-path-list"
+              aria-label="Current Capri folder"
+            >
+              <li id="start-directory-item" class="settings-path-item">
+                <svg class="settings-folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M3.5 6.5h6l2 2H20a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 .5-1Z"
+                  />
+                </svg>
+
+                <div class="settings-path-details">
+                  <strong id="start-directory-name" class="settings-path-name">
+                    Capri Root Folder
+                  </strong>
+                  <span id="start-directory" class="settings-path-label"></span>
+                </div>
+              </li>
+            </ul>
+
+            <p
+              id="start-directory-status"
+              class="settings-status"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </section>
+          <section class="settings-timezone">
+            <div class="settings-section-heading">
+              <h2 class="settings-section-title">Timezone</h2>
+              <p class="settings-section-description">
+                Choose the timezone Capri uses when answering date and time questions.
+              </p>
+            </div>
+            <label class="settings-field" for="timezone">
+              <span class="settings-field-label">GMT offset</span>
+              <span class="settings-select-wrap">
+                <select id="timezone" hidden></select>
+                <button
+                  id="timezone-toggle"
+                  class="settings-select-toggle"
+                  type="button"
+                  role="combobox"
+                  aria-controls="timezone-options"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  aria-label="Timezone"
+                  disabled
+                >
+                  <span id="timezone-label">Loading timezones...</span>
+                  <span class="settings-select-arrow" aria-hidden="true"></span>
+                </button>
+                <div
+                  id="timezone-options"
+                  class="settings-select-options"
+                  role="listbox"
+                  aria-label="Timezone options"
+                  hidden
+                ></div>
               </span>
             </label>
-            <button id="save-brave-api-key" class="settings-add-path settings-save-button"
-                    type="button" disabled>
-              Save API key
-            </button>
-          </div>
-          <p id="brave-api-key-status" class="settings-status" role="status" aria-live="polite"></p>
+            <div class="settings-timezone-footer">
+              <p id="timezone-id" class="settings-timezone-id" aria-live="polite"></p>
+              <p id="settings-status" class="settings-status" role="status" aria-live="polite"></p>
+            </div>
+          </section>
         </section>
-        <section class="settings-path">
-          <div class="settings-path-header">
-            <div class="settings-section-heading">
-              <h2 class="settings-section-title">Video Games</h2>
-              <p class="settings-section-description">
-                Choose where Capri should look for installed games, or add executable files directly.
-              </p>
-            </div>
-
-            <div class="settings-path-actions">
-              <button
-                id="add-game-paths"
-                class="settings-add-path"
-                type="button"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Add folder</span>
-              </button>
-              <button
-                id="add-game-executables"
-                class="settings-add-path settings-add-path-secondary"
-                type="button"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Add executable</span>
-              </button>
-            </div>
-          </div>
-
-          <ul id="game-paths-list" class="settings-path-list" aria-label="Configured game libraries">
-            <li class="settings-path-empty settings-path-loading">Loading libraries...</li>
-          </ul>
-
-          <p
-            id="game-paths-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-        </section>
-        <section class="settings-path">
-          <div class="settings-path-header">
-            <div class="settings-section-heading">
-              <h2 class="settings-section-title">Softwares</h2>
-              <p class="settings-section-description">
-                Choose where Capri should look for installed software, or add executable files directly.
-              </p>
-            </div>
-
-            <div class="settings-path-actions">
-              <button
-                id="add-software-paths"
-                class="settings-add-path"
-                type="button"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Add folder</span>
-              </button>
-              <button
-                id="add-software-executables"
-                class="settings-add-path settings-add-path-secondary"
-                type="button"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-                <span>Add executable</span>
-              </button>
-            </div>
-          </div>
-
-          <ul id="software-paths-list" class="settings-path-list" aria-label="Configured software folders">
-            <li class="settings-path-empty settings-path-loading">Loading software folders...</li>
-          </ul>
-
-          <p
-            id="software-paths-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-        </section>
-        <section class="settings-path">
-          <div class="settings-path-header">
-            <div class="settings-section-heading">
-              <h2 class="settings-section-title">Capri folder</h2>
-              <p class="settings-section-description">
-                Choose the default folder Capri's file tools start in.
-                Defaults to your Windows user folder.
-              </p>
-            </div>
-
-            <div class="settings-path-actions">
-              <button
-                id="choose-start-directory"
-                class="settings-add-path"
-                type="button"
-                disabled
-              >
-                Edit folder
-              </button>
-
-              <button
-                id="reset-start-directory"
-                class="settings-add-path settings-add-path-secondary"
-                type="button"
-                disabled
-              >
-                Use default
-              </button>
-            </div>
-          </div>
-          <ul
-            id="start-directory-list"
-            class="settings-path-list"
-            aria-label="Current Capri folder"
-          >
-            <li id="start-directory-item" class="settings-path-item">
-              <svg
-                class="settings-folder-icon"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path d="M3.5 6.5h6l2 2H20a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 .5-1Z"/>
-              </svg>
-
-              <div class="settings-path-details">
-                <strong id="start-directory-name" class="settings-path-name">
-                  Capri Root Folder
-                </strong>
-                <span id="start-directory" class="settings-path-label"></span>
-              </div>
-            </li>
-          </ul>
-
-          <p
-            id="start-directory-status"
-            class="settings-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-        </section>
-        <section class="settings-timezone">
-          <div class="settings-section-heading">
-            <h2 class="settings-section-title">Timezone</h2>
-            <p class="settings-section-description">
-              Choose the timezone Capri uses when answering date and time questions.
-            </p>
-          </div>
-          <label class="settings-field" for="timezone">
-            <span class="settings-field-label">GMT offset</span>
-            <span class="settings-select-wrap">
-              <select id="timezone" hidden></select>
-              <button id="timezone-toggle" class="settings-select-toggle" type="button"
-                      role="combobox" aria-controls="timezone-options" aria-haspopup="listbox"
-                      aria-expanded="false" aria-label="Timezone" disabled>
-                <span id="timezone-label">Loading timezones...</span>
-                <span class="settings-select-arrow" aria-hidden="true"></span>
-              </button>
-              <div id="timezone-options" class="settings-select-options" role="listbox"
-                   aria-label="Timezone options" hidden></div>
-            </span>
-          </label>
-          <div class="settings-timezone-footer">
-            <p id="timezone-id" class="settings-timezone-id" aria-live="polite"></p>
-            <p id="settings-status" class="settings-status" role="status" aria-live="polite"></p>
-          </div>
-        </section>
-      </section>
-    </div>
-  </main>
-  <script src="../js/renderer.js"></script>
-  <script src="../js/settings.js"></script>
-</body>
+      </div>
+    </main>
+    <script src="../js/renderer.js"></script>
+    <script src="../js/settings.js"></script>
+  </body>
 </html>
