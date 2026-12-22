@@ -48,6 +48,63 @@ export interface TranscriptEntry {
   text: string;
 }
 
+export type ChatHistoryRole = 'user' | 'assistant';
+
+export interface ChatHistoryEntry {
+  id: string;
+  timestamp: string;
+  role: ChatHistoryRole;
+  text: string;
+  sessionId?: string;
+}
+
+export interface ChatHistoryMatch {
+  id: string;
+  timestamp: string;
+  role: ChatHistoryRole;
+  snippet: string;
+  text: string;
+  matchCount: number;
+  sessionId?: string;
+}
+
+export interface ChatHistorySearchResult {
+  query: string;
+  caseSensitive: boolean;
+  totalMatches: number;
+  matches: ChatHistoryMatch[];
+}
+
+export interface ChatSessionSummary {
+  id: string;
+  title: string;
+  preview: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+}
+
+export interface ChatSessionDetail {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatHistoryEntry[];
+}
+
+export interface ChatSessionListResult {
+  activeSessionId: string;
+  sessions: ChatSessionSummary[];
+}
+
+export interface OpenedChatSessionResult {
+  sessionId: string;
+  title: string;
+  transcript: TranscriptEntry[];
+}
+
+export type StringMatchAlgorithm = 'naive' | 'kmp';
+
 export interface AskResult {
   text: string;
   messages: Array<{ role: string; content?: string; tool_calls?: ToolCall[] }>;
@@ -166,6 +223,21 @@ export type ViewMode = 'full' | 'portrait' | 'chat' | 'settings';
 export interface CapriAPI {
   warmup: () => Promise<boolean>;
   ask: (query: string, options?: { speak?: boolean }) => Promise<{ text: string; turnId: number }>;
+  newChat: () => Promise<{ sessionId: string }>;
+  listChats: () => Promise<ChatSessionListResult>;
+  openChat: (sessionId: string) => Promise<OpenedChatSessionResult>;
+  deleteChat: (sessionId: string) => Promise<{
+    deleted: boolean;
+    deletedCount: number;
+    clearedActive: boolean;
+    activeSessionId: string;
+  }>;
+  clearChats: () => Promise<{
+    deleted: boolean;
+    deletedCount: number;
+    activeSessionId: string;
+  }>;
+  searchChats: (query: string) => Promise<ChatHistorySearchResult>;
   transcribe: (audio: {
     audio: ArrayBuffer;
     mimeType: string;

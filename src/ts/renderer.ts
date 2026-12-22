@@ -45,6 +45,15 @@ const elements = {
   sendBtn: document.querySelector<HTMLButtonElement>('#form .send')!,
   micBtn: document.querySelector<HTMLButtonElement>('#form .composer-mic')!,
   dock: document.querySelector<HTMLButtonElement>('#dock')!,
+  newChat: document.querySelector<HTMLButtonElement>('#new-chat')!,
+  historyToggle: document.querySelector<HTMLButtonElement>('#history-toggle')!,
+  historyPanel: document.querySelector<HTMLElement>('#history-panel')!,
+  historySearch: document.querySelector<HTMLInputElement>('#history-search')!,
+  historySearchClear: document.querySelector<HTMLButtonElement>('#history-search-clear')!,
+  historyClearAll: document.querySelector<HTMLButtonElement>('#history-clear-all')!,
+  historyClose: document.querySelector<HTMLButtonElement>('#history-close')!,
+  historyStatus: document.querySelector<HTMLElement>('#history-status')!,
+  historyList: document.querySelector<HTMLElement>('#history-list')!,
   settings: document.querySelector<HTMLButtonElement>('#settings')!,
   settingsPage: document.querySelector<HTMLElement>('#settings-page')!,
   settingsBack: document.querySelector<HTMLButtonElement>('#settings-back')!,
@@ -346,8 +355,11 @@ let isDraggingPortrait = false;
 // Switch the app mood
 function setState(nextState: AppState['current'], broadcast = true): void {
   appState.current = nextState;
-  elements.dock.disabled = nextState !== 'idle';
-  elements.settings.disabled = nextState !== 'idle';
+  const locked = nextState !== 'idle';
+  elements.dock.disabled = locked;
+  elements.settings.disabled = locked;
+  elements.newChat.disabled = locked;
+  elements.historyToggle.disabled = locked;
   document.body.dataset['state'] = nextState;
 
   if (!isDraggingPortrait) {
@@ -399,6 +411,25 @@ function addMessage(who: string, text = ''): HTMLElement {
   return message;
 }
 
+// Replace the chat log with a full transcript or empty prompt
+function renderTranscript(items: Array<{ who: 'you' | 'capri'; text: string }>): void {
+  elements.log.replaceChildren();
+
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.id = 'empty';
+    empty.className = 'empty';
+    empty.textContent = 'Talk to Capri.';
+    elements.log.appendChild(empty);
+  } else {
+    items.forEach(({ who, text }) => addMessage(who, text));
+  }
+
+  for (const message of toolUsageMessages.values()) {
+    elements.log.appendChild(message);
+  }
+}
+
 // Update the tool status
 function updateToolUsage({
   id,
@@ -425,8 +456,10 @@ function setBusy(isBusy: boolean): void {
   elements.input.disabled = isBusy;
   elements.sendBtn.disabled = isBusy;
   elements.micBtn.disabled = isBusy;
+  elements.newChat.disabled = isBusy || appState.current !== 'idle';
+  elements.historyToggle.disabled = isBusy || appState.current !== 'idle';
 
-  if (!isBusy) {
+  if (!isBusy && !historyPanelOpen) {
     elements.input.focus();
   }
 }
@@ -1114,11 +1147,371 @@ function initPortraitMode(): void {
   });
 }
 
+// Chat history drawer & session switching
+let historyPanelOpen = false;
+let historyRequestCounter = 0;
+let historySearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function formatHistoryTimestamp(isoTimestamp: string): string {
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  if (sameDay) {
+    return `Today, ${new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date)}`;
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+}
+
+function setHistoryPanelOpen(open: boolean): void {
+  historyPanelOpen = open;
+  elements.historyPanel.hidden = !open;
+  elements.log.hidden = open;
+  elements.form.hidden = open;
+  elements.historyToggle.classList.toggle('active', open);
+  elements.historyToggle.setAttribute('aria-expanded', String(open));
+
+  if (open) {
+    elements.historySearch.value = '';
+    elements.historySearchClear.hidden = true;
+    void refreshHistoryList();
+    elements.historySearch.focus();
+  } else if (!appState.busy) {
+    elements.input.focus();
+  }
+}
+
+function renderHistoryEmpty(message: string): void {
+  elements.historyList.replaceChildren();
+  const empty = document.createElement('p');
+  empty.className = 'history-empty';
+  empty.textContent = message;
+  elements.historyList.appendChild(empty);
+}
+
+function createTrashIcon(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+
+  const paths = [
+    'M3 6h18',
+    'M8 6V4h8v2',
+    'M19 6l-1 14H6L5 6',
+    'M10 11v6',
+    'M14 11v6',
+  ];
+  for (const d of paths) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+async function deleteHistorySession(sessionId: string): Promise<void> {
+  const capriApi = (window as Window & { capri?: CapriAPI }).capri;
+  if (!capriApi?.deleteChat || appState.busy) return;
+
+  try {
+    const result = await capriApi.deleteChat(sessionId);
+    if (!result.deleted) return;
+    if (result.clearedActive) {
+      player.stop();
+      toolUsageMessages.clear();
+      renderTranscript([]);
+    }
+    await refreshHistoryList();
+  } catch (error) {
+    console.error('Failed to delete chat session:', error);
+    elements.historyStatus.textContent = 'Could not delete that chat.';
+  }
+}
+
+async function clearAllHistory(): Promise<void> {
+  const capriApi = (window as Window & { capri?: CapriAPI }).capri;
+  if (!capriApi?.clearChats || appState.busy) return;
+
+  elements.historyClearAll.disabled = true;
+  try {
+    const result = await capriApi.clearChats();
+    if (!result.deleted) return;
+    player.stop();
+    toolUsageMessages.clear();
+    renderTranscript([]);
+    elements.historySearch.value = '';
+    elements.historySearchClear.hidden = true;
+    await refreshHistoryList();
+  } catch (error) {
+    console.error('Failed to clear chat history:', error);
+    elements.historyStatus.textContent = 'Could not clear chat logs.';
+  } finally {
+    elements.historyClearAll.disabled = false;
+  }
+}
+
+async function reopenHistorySession(sessionId: string): Promise<void> {
+  const capriApi = (window as Window & { capri?: CapriAPI }).capri;
+  if (!capriApi?.openChat || appState.busy) return;
+
+  elements.historyStatus.textContent = 'Opening chat...';
+  try {
+    const opened = await capriApi.openChat(sessionId);
+    player.stop();
+    toolUsageMessages.clear();
+    renderTranscript(opened.transcript);
+    elements.historyStatus.textContent = '';
+    setHistoryPanelOpen(false);
+  } catch (error) {
+    console.error('Failed to reopen chat session:', error);
+    elements.historyStatus.textContent = 'Could not reopen that chat.';
+  }
+}
+
+async function startNewChat(): Promise<void> {
+  if (appState.busy || appState.current !== 'idle') return;
+  const capriApi = (window as Window & { capri?: CapriAPI }).capri;
+
+  try {
+    player.stop();
+    toolUsageMessages.clear();
+    if (capriApi?.newChat) {
+      await capriApi.newChat();
+    }
+    renderTranscript([]);
+    if (historyPanelOpen) setHistoryPanelOpen(false);
+    elements.input.focus();
+  } catch (error) {
+    console.error('Failed to start a new chat:', error);
+  }
+}
+
+async function refreshHistoryList(): Promise<void> {
+  const requestId = ++historyRequestCounter;
+  const query = elements.historySearch.value.trim();
+  const capriApi = (window as Window & { capri?: CapriAPI }).capri;
+
+  elements.historySearchClear.hidden = !elements.historySearch.value;
+
+  if (!capriApi?.listChats) {
+    elements.historyClearAll.hidden = true;
+    elements.historyStatus.textContent = '';
+    renderHistoryEmpty('Chat history is unavailable in demo mode.');
+    return;
+  }
+
+  elements.historyStatus.textContent = query ? 'Searching chats...' : 'Loading chat history...';
+
+  try {
+    if (query && capriApi.searchChats) {
+      const result = await capriApi.searchChats(query);
+      if (requestId !== historyRequestCounter) return;
+      elements.historyClearAll.hidden = true;
+
+      if (!result.matches.length) {
+        elements.historyStatus.textContent = '0 matches';
+        renderHistoryEmpty(`No messages match "${query}".`);
+        return;
+      }
+
+      elements.historyStatus.textContent =
+        result.totalMatches > result.matches.length
+          ? `Showing ${result.matches.length} of ${result.totalMatches} matching messages`
+          : `${result.totalMatches} matching ${result.totalMatches === 1 ? 'message' : 'messages'}`;
+
+      elements.historyList.replaceChildren();
+      for (const match of result.matches) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'history-item';
+        item.setAttribute('role', 'listitem');
+
+        const head = document.createElement('div');
+        head.className = 'history-item-head';
+
+        const roleTag = document.createElement('span');
+        roleTag.className = `history-role-tag ${match.role}`;
+        roleTag.textContent = match.role === 'user' ? 'You' : 'Capri';
+
+        const time = document.createElement('span');
+        time.className = 'history-item-meta';
+        time.textContent = formatHistoryTimestamp(match.timestamp);
+
+        head.append(roleTag, time);
+
+        const snippet = document.createElement('p');
+        snippet.className = 'history-item-preview';
+        snippet.textContent = match.snippet;
+
+        const meta = document.createElement('div');
+        meta.className = 'history-item-meta';
+        const hitInfo = document.createElement('span');
+        hitInfo.textContent =
+          match.matchCount > 1 ? `${match.matchCount} matches in message` : 'Click to reopen chat';
+        meta.appendChild(hitInfo);
+
+        item.append(head, snippet, meta);
+        item.addEventListener('click', () => {
+          if (match.sessionId) void reopenHistorySession(match.sessionId);
+        });
+        elements.historyList.appendChild(item);
+      }
+      return;
+    }
+
+    const { activeSessionId, sessions } = await capriApi.listChats();
+    if (requestId !== historyRequestCounter) return;
+
+    elements.historyClearAll.hidden = sessions.length === 0;
+
+    if (!sessions.length) {
+      elements.historyStatus.textContent = '';
+      renderHistoryEmpty('No saved chats yet. Start talking to Capri to build your history.');
+      return;
+    }
+
+    elements.historyStatus.textContent = `${sessions.length} saved ${sessions.length === 1 ? 'chat' : 'chats'}`;
+    elements.historyList.replaceChildren();
+
+    for (const session of sessions) {
+      const row = document.createElement('div');
+      row.className = 'history-row';
+      row.setAttribute('role', 'listitem');
+
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className =
+        session.id === activeSessionId ? 'history-item active' : 'history-item';
+
+      const head = document.createElement('div');
+      head.className = 'history-item-head';
+
+      const title = document.createElement('span');
+      title.className = 'history-item-title';
+      title.textContent = session.title;
+      title.title = session.title;
+      head.appendChild(title);
+
+      if (session.id === activeSessionId) {
+        const badge = document.createElement('span');
+        badge.className = 'history-item-badge';
+        badge.textContent = 'Active';
+        head.appendChild(badge);
+      }
+
+      const preview = document.createElement('p');
+      preview.className = 'history-item-preview';
+      preview.textContent = session.preview;
+
+      const meta = document.createElement('div');
+      meta.className = 'history-item-meta';
+
+      const updated = document.createElement('span');
+      updated.textContent = formatHistoryTimestamp(session.updatedAt);
+
+      const count = document.createElement('span');
+      count.textContent = `${session.messageCount} ${session.messageCount === 1 ? 'msg' : 'msgs'}`;
+
+      meta.append(updated, count);
+      item.append(head, preview, meta);
+      item.addEventListener('click', () => {
+        void reopenHistorySession(session.id);
+      });
+
+      row.appendChild(item);
+
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'history-delete-button';
+      deleteButton.title = 'Delete chat log';
+      deleteButton.setAttribute('aria-label', `Delete chat "${session.title}"`);
+      deleteButton.appendChild(createTrashIcon());
+      deleteButton.addEventListener('click', () => {
+        void deleteHistorySession(session.id);
+      });
+      row.appendChild(deleteButton);
+
+      elements.historyList.appendChild(row);
+    }
+  } catch (error) {
+    if (requestId !== historyRequestCounter) return;
+    console.error('Failed to load chat history:', error);
+    elements.historyStatus.textContent = '';
+    renderHistoryEmpty('Could not load chat history.');
+  }
+}
+
+function initChatHistoryUI(): void {
+  elements.newChat.addEventListener('click', () => {
+    void startNewChat();
+  });
+
+  elements.historyToggle.addEventListener('click', () => {
+    if (appState.busy || appState.current !== 'idle') return;
+    setHistoryPanelOpen(!historyPanelOpen);
+  });
+
+  elements.historyClose.addEventListener('click', () => {
+    setHistoryPanelOpen(false);
+  });
+
+  elements.historyClearAll.addEventListener('click', () => {
+    void clearAllHistory();
+  });
+
+  elements.historySearch.addEventListener('input', () => {
+    elements.historySearchClear.hidden = !elements.historySearch.value;
+    if (historySearchTimer) clearTimeout(historySearchTimer);
+    historySearchTimer = setTimeout(() => {
+      void refreshHistoryList();
+    }, 140);
+  });
+
+  elements.historySearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (historySearchTimer) clearTimeout(historySearchTimer);
+      void refreshHistoryList();
+    }
+  });
+
+  elements.historySearchClear.addEventListener('click', () => {
+    elements.historySearch.value = '';
+    elements.historySearchClear.hidden = true;
+    if (historySearchTimer) clearTimeout(historySearchTimer);
+    void refreshHistoryList();
+    elements.historySearch.focus();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && historyPanelOpen) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setHistoryPanelOpen(false);
+    }
+  });
+}
+
 // Initialize chat window in mini view
 function initChatWindow(): void {
-  winApi?.onFocus(() => elements.input.focus());
+  winApi?.onFocus(() => {
+    if (historyPanelOpen) elements.historySearch.focus();
+    else elements.input.focus();
+  });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') winApi?.closeChat();
+    if (event.key === 'Escape' && !historyPanelOpen) winApi?.closeChat();
   });
 }
 
@@ -1148,17 +1541,14 @@ function initViewSwitching(): void {
 
   // Update the messages UI
   winApi?.onSync(items => {
-    if (appState.localRun || !items.length) return;
-    elements.log.replaceChildren();
-    items.forEach(({ who, text }) => addMessage(who, text));
-    for (const message of toolUsageMessages.values()) {
-      elements.log.appendChild(message);
-    }
+    if (appState.localRun) return;
+    renderTranscript(items);
   });
 }
 
 // Reveal the settings panel
 function showSettingsPage(): void {
+  if (historyPanelOpen) setHistoryPanelOpen(false);
   elements.app.hidden = true;
   elements.settingsPage.hidden = false;
   document.body.dataset['view'] = 'settings';
@@ -1172,6 +1562,7 @@ function hideSettingsPage(): void {
 }
 
 initViewSwitching();
+initChatHistoryUI();
 if (VIEW === 'portrait') initPortraitMode();
 if (VIEW === 'chat') initChatWindow();
 
@@ -1189,6 +1580,48 @@ runLoadingScreen().then(() => {
 interface CapriAPI {
   warmup: () => Promise<boolean>;
   ask: (query: string, options?: { speak?: boolean }) => Promise<{ text: string; turnId: number }>;
+  newChat: () => Promise<{ sessionId: string }>;
+  listChats: () => Promise<{
+    activeSessionId: string;
+    sessions: Array<{
+      id: string;
+      title: string;
+      preview: string;
+      createdAt: string;
+      updatedAt: string;
+      messageCount: number;
+    }>;
+  }>;
+  openChat: (sessionId: string) => Promise<{
+    sessionId: string;
+    title: string;
+    transcript: Array<{ who: 'you' | 'capri'; text: string }>;
+  }>;
+  deleteChat: (sessionId: string) => Promise<{
+    deleted: boolean;
+    deletedCount: number;
+    clearedActive: boolean;
+    activeSessionId: string;
+  }>;
+  clearChats: () => Promise<{
+    deleted: boolean;
+    deletedCount: number;
+    activeSessionId: string;
+  }>;
+  searchChats: (query: string) => Promise<{
+    query: string;
+    caseSensitive: boolean;
+    totalMatches: number;
+    matches: Array<{
+      id: string;
+      timestamp: string;
+      role: 'user' | 'assistant';
+      snippet: string;
+      text: string;
+      matchCount: number;
+      sessionId?: string;
+    }>;
+  }>;
   transcribe: (audio: {
     audio: ArrayBuffer;
     mimeType: string;

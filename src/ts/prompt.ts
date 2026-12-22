@@ -58,5 +58,6 @@ commands to run the matching tool without asking permission first.
 - Only ask for clarification when a tool returns multiple matches or lacks a required name or URL.
 - Route games strictly through game tools and apps strictly through software tools. Custom executable nicknames count as valid 
 launch names.
+- Use search_chat_history when the user asks about past conversations or something discussed earlier.
 - Call only tools listed under TOOL NAMES using their exact names.
 `;

@@ -23,8 +23,6 @@ vi.stubGlobal(
 );
 vi.stubGlobal('Blob', vi.fn());
 vi.stubGlobal('FormData', vi.fn());
-vi.stubGlobal('URL', vi.fn());
-vi.stubGlobal('URLSearchParams', vi.fn());
 vi.stubGlobal('crypto', {
   randomUUID: () => 'test-uuid',
 });
@@ -118,7 +116,7 @@ vi.mock('path', () => ({
 }));
 
 vi.mock('url', () => ({
-  pathToFileURL: vi.fn((p: string) => `file://${p}`),
+  pathToFileURL: vi.fn((p: string) => ({ href: `file://${p}` })),
 }));
 
 console.error = vi.fn();

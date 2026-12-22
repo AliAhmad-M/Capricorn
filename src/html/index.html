@@ -85,6 +85,44 @@
             <div class="panel-bar">
               <span class="panel-title">CAPRICORN</span>
               <div class="panel-actions">
+                <button
+                  id="new-chat"
+                  class="small-button panel-action-button"
+                  type="button"
+                  aria-label="New chat"
+                  title="Start a new chat"
+                >
+                  <svg
+                    class="panel-action-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span class="panel-action-label">New chat</span>
+                </button>
+                <button
+                  id="history-toggle"
+                  class="small-button panel-action-button"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="history-panel"
+                  aria-label="Chat history"
+                  title="Chat history"
+                >
+                  <svg
+                    class="panel-action-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                  <span class="panel-action-label">History</span>
+                </button>
                 <button id="dock" class="small-button" type="button"></button>
                 <button
                   id="settings"
@@ -107,6 +145,42 @@
                 </button>
               </div>
             </div>
+            <section id="history-panel" class="history-panel" aria-label="Chat history" hidden>
+              <div class="history-toolbar">
+                <div class="history-search-wrap">
+                  <input
+                    id="history-search"
+                    class="history-search-input"
+                    type="text"
+                    placeholder="Search past chats..."
+                    aria-label="Search past chats"
+                    autocomplete="off"
+                  />
+                  <button
+                    id="history-search-clear"
+                    class="history-search-clear"
+                    type="button"
+                    aria-label="Clear search"
+                    title="Clear search"
+                    hidden
+                  >
+                    &times;
+                  </button>
+                </div>
+                <button
+                  id="history-clear-all"
+                  class="small-button history-danger-button"
+                  type="button"
+                  title="Delete all chat logs"
+                  hidden
+                >
+                  Clear all
+                </button>
+                <button id="history-close" class="small-button" type="button">Back</button>
+              </div>
+              <p id="history-status" class="history-status" role="status" aria-live="polite"></p>
+              <div id="history-list" class="history-list" role="list"></div>
+            </section>
             <div id="log" class="log" aria-live="polite">
               <p id="empty" class="empty">Talk to Capri.</p>
             </div>

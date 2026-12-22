@@ -17,6 +17,7 @@ import {
 } from 'electron';
 
 import * as brain from './brain';
+import { getChatHistoryStore } from './history';
 import type {
   AppSettings,
   TranscriptEntry,
@@ -372,6 +373,7 @@ function openChat(): void {
   if (!portraitWin || !chatWin || !portraitWin.isVisible()) return;
   const { x, y } = placeChat(portraitRect());
   chatWin.setBounds({ x, y, ...CHAT_SIZE });
+  chatWin.webContents.send('capri:sync', transcript);
   chatWin.show();
   chatWin.focus();
   chatWin.webContents.send('capri:focus');
@@ -909,6 +911,188 @@ function stopSpeech(): void {
   activeSpeech = null;
 }
 ipcMain.on('capri:stop-speech', stopSpeech);
+
+ipcMain.handle('capri:new-chat', () => {
+  stopSpeech();
+  history = [];
+  transcript.length = 0;
+  const sessionId = getChatHistoryStore().startNewSession();
+  broadcast('capri:sync', transcript);
+  return { sessionId };
+});
+
+ipcMain.handle('capri:list-chats', async () => {
+  const store = getChatHistoryStore();
+  const sessions = await store.listSessions({ reload: true });
+  return {
+    activeSessionId: store.getActiveSessionId(),
+    sessions,
+  };
+});
+
+ipcMain.handle('capri:open-chat', async (_event: Electron.IpcMainInvokeEvent, sessionId: string) => {
+  if (typeof sessionId !== 'string' || !sessionId.trim()) {
+    throw new Error('A valid chat session ID is required.');
+  }
+
+  const store = getChatHistoryStore();
+  const session = await store.getSession(sessionId, { reload: true });
+  if (!session) {
+    throw new Error('Chat session not found.');
+  }
+
+  stopSpeech();
+  store.setActiveSessionId(session.id);
+
+  history = session.messages.map(entry => ({
+    role: entry.role,
+    content: entry.text,
+  }));
+
+  transcript.length = 0;
+  for (const entry of session.messages) {
+    transcript.push({
+      who: entry.role === 'user' ? 'you' : 'capri',
+      text: entry.text,
+    });
+  }
+
+  broadcast('capri:sync', transcript);
+
+  return {
+    sessionId: session.id,
+    title: session.title,
+    transcript: [...transcript],
+  };
+});
+
+async function confirmChatDelete(
+  sender: Electron.WebContents,
+  message: string,
+  detail: string
+): Promise<boolean> {
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    buttons: ['Delete', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    title: 'Capricorn',
+    message,
+    detail,
+  };
+  const parentWindow = BrowserWindow.fromWebContents(sender);
+  const { response } = parentWindow
+    ? await dialog.showMessageBox(parentWindow, options)
+    : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+ipcMain.handle(
+  'capri:delete-chat',
+  async (event: Electron.IpcMainInvokeEvent, sessionId: string) => {
+    if (typeof sessionId !== 'string' || !sessionId.trim()) {
+      throw new Error('A valid chat session ID is required.');
+    }
+
+    const store = getChatHistoryStore();
+    const session = await store.getSession(sessionId, { reload: true });
+    if (!session) {
+      return {
+        deleted: false,
+        deletedCount: 0,
+        clearedActive: false,
+        activeSessionId: store.getActiveSessionId(),
+      };
+    }
+
+    const confirmed = await confirmChatDelete(
+      event.sender,
+      'Delete this chat log?',
+      `"${session.title}" (${session.messages.length} ${session.messages.length === 1 ? 'message' : 'messages'}) will be permanently removed.`
+    );
+
+    if (!confirmed) {
+      return {
+        deleted: false,
+        deletedCount: 0,
+        clearedActive: false,
+        activeSessionId: store.getActiveSessionId(),
+      };
+    }
+
+    const wasActive = store.getActiveSessionId() === session.id;
+    const { deletedCount } = await store.deleteSession(session.id);
+
+    if (wasActive && deletedCount > 0) {
+      stopSpeech();
+      history = [];
+      transcript.length = 0;
+      broadcast('capri:sync', transcript);
+    }
+
+    return {
+      deleted: deletedCount > 0,
+      deletedCount,
+      clearedActive: wasActive && deletedCount > 0,
+      activeSessionId: store.getActiveSessionId(),
+    };
+  }
+);
+
+ipcMain.handle('capri:clear-chats', async (event: Electron.IpcMainInvokeEvent) => {
+  const store = getChatHistoryStore();
+  const sessions = await store.listSessions({ reload: true });
+  if (sessions.length === 0) {
+    return {
+      deleted: false,
+      deletedCount: 0,
+      activeSessionId: store.getActiveSessionId(),
+    };
+  }
+
+  const confirmed = await confirmChatDelete(
+    event.sender,
+    'Delete all chat logs?',
+    `All ${sessions.length} saved ${sessions.length === 1 ? 'chat' : 'chats'} will be permanently removed.`
+  );
+
+  if (!confirmed) {
+    return {
+      deleted: false,
+      deletedCount: 0,
+      activeSessionId: store.getActiveSessionId(),
+    };
+  }
+
+  stopSpeech();
+  const { deletedCount } = await store.clearAll();
+  history = [];
+  transcript.length = 0;
+  broadcast('capri:sync', transcript);
+
+  return {
+    deleted: true,
+    deletedCount,
+    activeSessionId: store.getActiveSessionId(),
+  };
+});
+
+ipcMain.handle('capri:search-chats', async (_event: Electron.IpcMainInvokeEvent, query: string) => {
+  if (typeof query !== 'string' || !query.trim()) {
+    return {
+      query: '',
+      caseSensitive: false,
+      totalMatches: 0,
+      matches: [],
+    };
+  }
+
+  if (query.includes('\0')) {
+    throw new Error('Search query cannot contain null bytes.');
+  }
+
+  return getChatHistoryStore().search(query.trim(), { limit: 20, reload: true });
+});
 
 ipcMain.handle(
   'capri:ask',

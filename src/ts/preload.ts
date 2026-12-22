@@ -6,6 +6,12 @@ const capriApi: CapriAPI = {
   warmup: () => ipcRenderer.invoke('capri:warmup'),
   ask: (query: string, options?: { speak?: boolean }) =>
     ipcRenderer.invoke('capri:ask', query, options),
+  newChat: () => ipcRenderer.invoke('capri:new-chat'),
+  listChats: () => ipcRenderer.invoke('capri:list-chats'),
+  openChat: (sessionId: string) => ipcRenderer.invoke('capri:open-chat', sessionId),
+  deleteChat: (sessionId: string) => ipcRenderer.invoke('capri:delete-chat', sessionId),
+  clearChats: () => ipcRenderer.invoke('capri:clear-chats'),
+  searchChats: (query: string) => ipcRenderer.invoke('capri:search-chats', query),
   transcribe: (audio: { audio: ArrayBuffer; mimeType: string }) =>
     ipcRenderer.invoke('capri:transcribe', audio),
   speak: (text: string) => ipcRenderer.invoke('capri:speak', text),

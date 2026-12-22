@@ -3,6 +3,7 @@ import Groq from 'groq-sdk';
 import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions.js';
 import WebSocket from 'ws';
 
+import { getChatHistoryStore } from './history';
 import { CAPRI_SYSTEM_PROMPT } from './prompt';
 import { toolDefinitions, executeToolCall } from './tools';
 import type { AppSettings, ToolCall, ToolResult, BrainConfiguration, ToolUsage } from './types';
@@ -47,6 +48,7 @@ const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   move_item: 'Moving...',
   delete_item: 'Deleting...',
   open_path: 'Opening...',
+  search_chat_history: 'Searching chat history...',
 };
 
 const TOOL_NAMES = toolDefinitions.map(tool => tool.function.name);
@@ -768,6 +770,18 @@ export async function transcribe(
   throw new Error('All configured voice models failed.');
 }
 
+async function persistChatTurn(
+  userText: string,
+  assistantText: string,
+  userTimestamp: string
+): Promise<void> {
+  try {
+    await getChatHistoryStore().appendTurn(userText, assistantText, { userTimestamp });
+  } catch (error) {
+    console.error('[capri:history] failed to persist chat turn:', error);
+  }
+}
+
 // Run the multi-round tool-calling loop and return Capri's final spoken reply
 export async function ask(
   query: string,
@@ -783,6 +797,7 @@ export async function ask(
   text: string;
   messages: Array<{ role: string; content?: string; tool_calls?: ToolCall[] }>;
 }> {
+  const userTimestamp = new Date().toISOString();
   const messages: Array<{
     role: string;
     content?: string;
@@ -804,8 +819,10 @@ export async function ask(
     messages.push(msg);
 
     if (!msg.tool_calls || msg.tool_calls.length === 0) {
+      const replyText = msg.content ?? '';
+      await persistChatTurn(query, replyText, userTimestamp);
       return {
-        text: msg.content ?? '',
+        text: replyText,
         messages: messages.slice(1).filter(entry => entry.role !== 'system'),
       };
     }
@@ -852,8 +869,10 @@ export async function ask(
     round++;
   }
 
+  const fallbackText = 'Got stuck, choom. Try again.';
+  await persistChatTurn(query, fallbackText, userTimestamp);
   return {
-    text: 'Got stuck, choom. Try again.',
+    text: fallbackText,
     messages: messages.slice(1).filter(entry => entry.role !== 'system'),
   };
 }

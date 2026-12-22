@@ -6,6 +6,8 @@ import * as path from 'path';
 
 import cheerio from 'cheerio';
 
+import { getChatHistoryStore } from './history';
+import { createSubstringMatcher } from './stringMatch';
 import type { AppSettings, ToolResult } from './types';
 
 const MAX_CONTENT_CHARS = 6000;
@@ -437,6 +439,34 @@ export const toolDefinitions = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'search_chat_history',
+      description:
+        'Search past chat history messages with the user for an exact keyword or phrase. ' +
+        'Use this when the user asks what was discussed earlier, mentions a past conversation, ' +
+        'or wants to recall something said previously.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'Exact keyword or phrase to search for in past chat history.',
+          },
+          caseSensitive: {
+            type: 'boolean',
+            description: 'Whether ASCII letter case must match exactly. Defaults to false.',
+          },
+          limit: {
+            type: 'integer',
+            description: 'Maximum number of recent matching messages to return, from 1 to 20.',
+          },
+        },
+        required: ['query'],
+      },
+    },
+  },
 ];
 
 function normalizeText(str: unknown): string {
@@ -723,7 +753,7 @@ async function launchGame({
   }
 
   const executables = await discoverExecutables(gamePaths, gameExecutableNicknames);
-  const matches = findExecutables(executables, game, entry => ({
+  const matches = await findExecutables(executables, game, entry => ({
     exact: entry.relativeFolder.split(path.sep),
     partial: entry.relativeFolder,
   }));
@@ -778,25 +808,27 @@ async function launchSoftware({
   }
 
   const executables = await discoverExecutables(softwarePaths, softwareExecutableNicknames);
-  const matches = findExecutables(executables, software, entry => ({
+  const matches = await findExecutables(executables, software, entry => ({
     exact: [entry.rootFolder, ...entry.relativeFolder.split(path.sep)],
     partial: `${entry.rootFolder}${entry.relativeFolder}`,
   }));
   return startExecutable(matches, software);
 }
 
-function findExecutables(
+async function findExecutables(
   executables: ExecutableEntry[],
   requestedName: string,
   getFolderNames: (entry: ExecutableEntry) => { exact: string[]; partial: string }
-): ExecutableEntry[] {
+): Promise<ExecutableEntry[]> {
   const search = normalizeText(requestedName);
   if (!search) return [];
+
+  const matchesSubstring = await createSubstringMatcher(search, { caseSensitive: true });
 
   let matches = executables.filter(entry => normalizeText(entry.nickname) === search);
 
   if (matches.length === 0) {
-    matches = executables.filter(entry => normalizeText(entry.nickname).includes(search));
+    matches = executables.filter(entry => matchesSubstring(normalizeText(entry.nickname)));
   }
 
   if (matches.length === 0) {
@@ -804,7 +836,7 @@ function findExecutables(
   }
 
   if (matches.length === 0) {
-    matches = executables.filter(entry => normalizeText(entry.name).includes(search));
+    matches = executables.filter(entry => matchesSubstring(normalizeText(entry.name)));
   }
 
   if (matches.length === 0) {
@@ -815,7 +847,7 @@ function findExecutables(
 
   if (matches.length === 0) {
     matches = executables.filter(entry =>
-      normalizeText(getFolderNames(entry).partial).includes(search)
+      matchesSubstring(normalizeText(getFolderNames(entry).partial))
     );
   }
 
@@ -1648,12 +1680,15 @@ async function findFiles({
   startDirectory?: string;
 }): Promise<string> {
   const words = String(query ?? '')
-    .toLowerCase()
     .replace(/\*/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
 
   if (words.length === 0) throw new UserError('A search query is required.');
+
+  const wordMatchers = await Promise.all(
+    words.map(word => createSubstringMatcher(word, { caseSensitive: false }))
+  );
 
   const cwd = await getCurrentDirectory(startDirectory);
   const root = await resolvePath(searchPath || '', cwd);
@@ -1669,8 +1704,8 @@ async function findFiles({
   const check = (fullPath: string, isDir: boolean) => {
     if (results.length >= MAX_FIND_RESULTS) return;
 
-    const name = path.basename(fullPath).toLowerCase();
-    if (words.every(word => name.includes(word))) {
+    const name = path.basename(fullPath);
+    if (wordMatchers.every(matches => matches(name))) {
       results.push(`${isDir ? '[folder]' : '[file]'} ${fullPath}`);
     }
   };
@@ -1928,6 +1963,51 @@ async function openPath({
   return `Opened ${target}.`;
 }
 
+async function searchChatHistory({
+  query,
+  caseSensitive = false,
+  limit = 15,
+}: {
+  query: string;
+  caseSensitive?: boolean;
+  limit?: number;
+}): Promise<string> {
+  if (typeof query !== 'string' || !query.trim()) {
+    throw new UserError('A non-empty search query is required.');
+  }
+  if (query.includes('\0')) {
+    throw new UserError('Search query cannot contain null bytes.');
+  }
+
+  const boundedLimit = Number.isInteger(limit) ? Math.min(20, Math.max(1, limit)) : 15;
+  const searchResult = await getChatHistoryStore().search(query.trim(), {
+    caseSensitive: caseSensitive === true,
+    limit: boundedLimit,
+  });
+
+  if (searchResult.matches.length === 0) {
+    return `No matching messages found in chat history for "${searchResult.query}".`;
+  }
+
+  return JSON.stringify(
+    {
+      query: searchResult.query,
+      caseSensitive: searchResult.caseSensitive,
+      totalMatches: searchResult.totalMatches,
+      shownMatches: searchResult.matches.length,
+      matches: searchResult.matches.map(match => ({
+        id: match.id,
+        timestamp: match.timestamp,
+        role: match.role,
+        snippet: match.snippet,
+        matchCount: match.matchCount,
+      })),
+    },
+    null,
+    2
+  );
+}
+
 const toolImplementations: Record<string, (args: unknown) => Promise<string>> = {
   fetch_url: fetchUrl as (args: unknown) => Promise<string>,
   web_search: webSearch as (args: unknown) => Promise<string>,
@@ -1950,6 +2030,7 @@ const toolImplementations: Record<string, (args: unknown) => Promise<string>> = 
   move_item: guarded(moveItem) as (args: unknown) => Promise<string>,
   delete_item: guarded(deleteItem) as (args: unknown) => Promise<string>,
   open_path: guarded(openPath) as (args: unknown) => Promise<string>,
+  search_chat_history: guarded(searchChatHistory) as (args: unknown) => Promise<string>,
 };
 
 // Execute a model tool call and return a structured result for the next round
