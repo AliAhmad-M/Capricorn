@@ -1,5 +1,5 @@
-import { defineConfig } from 'vitest/config';
 import path from 'path';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -9,8 +9,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      include: ['src/**/*.ts'],
-      exclude: ['src/js/renderer.ts', 'src/js/settings.ts', 'src/js/preload.ts'],
+      include: ['src/main/**/*.ts', 'src/shared/**/*.ts'],
+      exclude: ['src/renderer/**/*', 'src/preload/**/*'],
     },
     setupFiles: ['./tests/setup.ts'],
   },

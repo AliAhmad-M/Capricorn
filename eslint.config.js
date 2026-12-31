@@ -1,9 +1,8 @@
-import eslint from 'eslint';
 import tseslint from 'typescript-eslint';
 import prettierPlugin from 'eslint-plugin-prettier';
 
 export default tseslint.config(
-  { ignores: ['dist/', 'node_modules/', '*.config.js', '*.config.ts'] },
+  { ignores: ['dist/', 'node_modules/', 'scripts/', '*.config.js', '*.config.ts'] },
   ...tseslint.configs.recommendedTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
   {
@@ -28,19 +27,20 @@ export default tseslint.config(
       ],
       '@typescript-eslint/require-await': 'warn',
       '@typescript-eslint/no-floating-promises': 'warn',
-      '@typescript-eslint/no-misused-promises': 'warn',
+      '@typescript-eslint/no-misused-promises': ['warn', { checksVoidReturn: false }],
     },
   },
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
   {
-    files: ['src/js/renderer.ts', 'src/js/settings.ts'],
+    files: ['tests/**/*.ts'],
     rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/unbound-method': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
     },
   }
 );
