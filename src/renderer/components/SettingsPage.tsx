@@ -6,6 +6,7 @@ import type {
   ProactiveFrequency,
   ProactiveSource,
   RendererSettings,
+  UserGender,
 } from '../../shared/types';
 import { DirectoryPathsSection } from './DirectoryPathsSection';
 import { ModelListEditor } from './ModelListEditor';
@@ -110,6 +111,7 @@ export function SettingsPage({
     text: string;
     kind: 'ok' | 'error';
   } | null>(null);
+  const [userGenderErr, setUserGenderErr] = useState('');
   const [requireStartErr, setRequireStartErr] = useState('');
   const [startInMiniErr, setStartInMiniErr] = useState('');
   const [minimizeToTrayErr, setMinimizeToTrayErr] = useState('');
@@ -121,6 +123,7 @@ export function SettingsPage({
   } | null>(null);
   const [proactiveTesting, setProactiveTesting] = useState(false);
   const [speechErr, setSpeechErr] = useState('');
+  const [uiSoundsErr, setUiSoundsErr] = useState('');
   const [fishVoiceId, setFishVoiceId] = useState(settings?.fishVoiceId ?? '');
   const [fishVoiceFeedback, setFishVoiceFeedback] = useState<{
     text: string;
@@ -200,6 +203,16 @@ export function SettingsPage({
     }
   };
 
+  const saveUserGender = async (gender: UserGender) => {
+    setUserGenderErr('');
+    try {
+      const updated = await api.setUserGender(gender);
+      onSettingsUpdated(updated);
+    } catch (error) {
+      setUserGenderErr((error as Error).message || "Couldn't save gender");
+    }
+  };
+
   const toggleRequireStart = async (checked: boolean) => {
     setRequireStartErr('');
     try {
@@ -237,6 +250,16 @@ export function SettingsPage({
       onSettingsUpdated({ ...settings, launchAtLogin: result.launchAtLogin });
     } catch (error) {
       setLaunchAtLoginErr((error as Error).message || "Couldn't save setting");
+    }
+  };
+
+  const toggleUiSoundsEnabled = async (checked: boolean) => {
+    setUiSoundsErr('');
+    try {
+      const result = await api.setUiSoundsEnabled(checked);
+      onSettingsUpdated({ ...settings, uiSoundsEnabled: result.uiSoundsEnabled });
+    } catch (error) {
+      setUiSoundsErr((error as Error).message || "Couldn't save setting");
     }
   };
 
@@ -525,6 +548,38 @@ export function SettingsPage({
                           </span>
                         )}
                       </div>
+                    </div>
+
+                    <div class="cfg-divider" />
+
+                    <div class="cfg-block">
+                      <span class="cfg-row-title">Gender</span>
+                      <p class="cfg-row-desc">Optional context for how Capri refers to you.</p>
+                      <div class="cfg-seg-group" role="radiogroup" aria-label="Gender">
+                        {(
+                          [
+                            ['male', 'Male'],
+                            ['female', 'Female'],
+                            ['unspecified', 'Prefer not to say'],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={settings.userGender === value}
+                            class={`cfg-seg-btn${settings.userGender === value ? ' is-active' : ''}`}
+                            onClick={() => void saveUserGender(value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {userGenderErr && (
+                        <span class="cfg-inline-msg cfg-inline-msg--error" role="status">
+                          {userGenderErr}
+                        </span>
+                      )}
                     </div>
 
                     <div class="cfg-divider" />
@@ -873,6 +928,17 @@ export function SettingsPage({
                       checked={settings.speechEnabled}
                       status={speechErr}
                       onChange={checked => void toggleSpeechEnabled(checked)}
+                    />
+
+                    <div class="cfg-divider" />
+
+                    <ToggleSwitch
+                      id="ui-sounds-enabled-setting"
+                      label="UI sound effects"
+                      description="Subtle synth blips and chimes when poking, patting, or shaking Capri."
+                      checked={settings.uiSoundsEnabled}
+                      status={uiSoundsErr}
+                      onChange={checked => void toggleUiSoundsEnabled(checked)}
                     />
 
                     <div class="cfg-divider" />

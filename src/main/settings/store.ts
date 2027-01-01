@@ -19,6 +19,7 @@ import type {
   RendererSettings,
   SecretKeyName,
   ShortcutRegistrationStatus,
+  UserGender,
 } from '../../shared/types';
 import { getDefaultProxyUrl, resolveEffectiveProxyUrl } from './proxy';
 import {
@@ -45,6 +46,7 @@ export function createDefaultSettings(): AppSettings {
     gameExecutableNicknames: {},
     softwareExecutableNicknames: {},
     userName: '',
+    userGender: 'unspecified',
     startDirectory: '',
     requireStart: false,
     startInMini: false,
@@ -62,6 +64,7 @@ export function createDefaultSettings(): AppSettings {
     proxyUrl: '',
     inviteCode: '',
     speechEnabled: true,
+    uiSoundsEnabled: true,
     proactiveEnabled: true,
     proactiveFrequency: 'normal',
     proactiveSource: 'mix',
@@ -107,6 +110,10 @@ export function validateModelList(models: unknown, label: string): string[] {
 
 export function normalizeUserName(userName: unknown): string {
   return typeof userName === 'string' ? userName.trim().slice(0, MAX_USER_NAME_LENGTH) : '';
+}
+
+export function normalizeUserGender(value: unknown): UserGender {
+  return value === 'male' || value === 'female' ? value : 'unspecified';
 }
 
 export function normalizeExecutableNicknames(nicknames: unknown): Record<string, string> {
@@ -344,6 +351,7 @@ export class SettingsStore {
         saved['softwareExecutableNicknames']
       ),
       userName: normalizeUserName(saved['userName']),
+      userGender: normalizeUserGender(saved['userGender']),
       startDirectory:
         typeof saved['startDirectory'] === 'string' ? saved['startDirectory'].trim() : '',
       requireStart: saved['requireStart'] === true,
@@ -359,6 +367,7 @@ export class SettingsStore {
           ? saved['summonMiniShortcut'].trim()
           : DEFAULT_SUMMON_MINI_SHORTCUT,
       speechEnabled: saved['speechEnabled'] !== false,
+      uiSoundsEnabled: saved['uiSoundsEnabled'] !== false,
       proactiveEnabled: saved['proactiveEnabled'] !== false,
       proactiveFrequency: normalizeProactiveFrequency(saved['proactiveFrequency']),
       proactiveSource: normalizeProactiveSource(saved['proactiveSource']),

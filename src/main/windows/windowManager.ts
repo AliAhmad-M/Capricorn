@@ -77,7 +77,29 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
     portrait: Electron.Rectangle;
     chat: Electron.Rectangle | null;
     moved: boolean;
+    samples: Array<{ x: number; y: number; t: number }>;
   } | null = null;
+  let tossTimer: NodeJS.Timeout | null = null;
+
+  function stopToss(notify = false, bounces = 0): void {
+    if (tossTimer) {
+      clearInterval(tossTimer);
+      tossTimer = null;
+      if (notify && portraitWin && !portraitWin.isDestroyed()) {
+        portraitWin.webContents.send('capri:toss', { phase: 'stop', bounces });
+      }
+      if (
+        chatWin &&
+        !chatWin.isDestroyed() &&
+        chatWin.isVisible() &&
+        portraitWin &&
+        !portraitWin.isDestroyed()
+      ) {
+        const { x, y } = placeChat(portraitRect());
+        chatWin.setBounds({ x, y, ...CHAT_SIZE });
+      }
+    }
+  }
 
   function requestQuit(): void {
     isQuitting = true;
@@ -253,6 +275,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
   }
 
   function closeChat(): void {
+    if (dragOrigin) dragOrigin.chat = null;
     if (chatWin && !chatWin.isDestroyed()) chatWin.hide();
     if (portraitWin && !portraitWin.isDestroyed()) {
       portraitWin.webContents.send('capri:chat-visibility', false);
@@ -287,6 +310,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
 
   function showFull(): void {
     if (!fullWin || fullWin.isDestroyed()) return;
+    stopToss();
     lastVisibleMode = 'full';
     wantFullVisible = true;
     wantPortraitVisible = false;
@@ -322,6 +346,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
   }
 
   function hideToTray(): void {
+    stopToss();
     wantFullVisible = false;
     wantPortraitVisible = false;
     pendingSummonTranscript = null;
@@ -504,11 +529,14 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
 
     dragStart() {
       if (!portraitWin || portraitWin.isDestroyed()) return;
+      stopToss();
+      const cursor = screen.getCursorScreenPoint();
       dragOrigin = {
-        cursor: screen.getCursorScreenPoint(),
+        cursor,
         portrait: portraitWin.getBounds(),
         chat: chatWin && !chatWin.isDestroyed() && chatWin.isVisible() ? chatWin.getBounds() : null,
         moved: false,
+        samples: [{ x: cursor.x, y: cursor.y, t: Date.now() }],
       };
     },
 
@@ -516,6 +544,10 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
       if (!dragOrigin || !portraitWin || portraitWin.isDestroyed()) return;
       dragOrigin.moved = true;
       const cursor = screen.getCursorScreenPoint();
+      const now = Date.now();
+      dragOrigin.samples.push({ x: cursor.x, y: cursor.y, t: now });
+      dragOrigin.samples = dragOrigin.samples.filter(s => now - s.t <= 110).slice(-8);
+
       const dx = cursor.x - dragOrigin.cursor.x;
       const dy = cursor.y - dragOrigin.cursor.y;
 
@@ -523,15 +555,121 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
       portraitWin.setBounds({ x: p.x + dx, y: p.y + dy, width: p.width, height: p.height });
 
       const c = dragOrigin.chat;
-      if (c && chatWin && !chatWin.isDestroyed()) {
+      if (c && chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
         chatWin.setBounds({ x: c.x + dx, y: c.y + dy, width: c.width, height: c.height });
       }
     },
 
     dragEnd() {
-      const moved = dragOrigin?.moved;
+      const origin = dragOrigin;
       dragOrigin = null;
-      if (moved && chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
+      if (!origin?.moved || !portraitWin || portraitWin.isDestroyed()) return;
+
+      const samples = origin.samples;
+      const now = Date.now();
+      const last = samples[samples.length - 1];
+      const first = samples[0];
+
+      if (first && last && now - last.t <= 95 && last.t - first.t >= 12) {
+        const dtSec = (last.t - first.t) / 1000;
+        let vx = (last.x - first.x) / dtSec;
+        let vy = (last.y - first.y) / dtSec;
+        const speed = Math.hypot(vx, vy);
+
+        if (speed >= 420) {
+          closeChat();
+          const maxSpeed = 2300;
+          if (speed > maxSpeed) {
+            const scale = maxSpeed / speed;
+            vx *= scale;
+            vy *= scale;
+          }
+
+          const startBounds = portraitWin.getBounds();
+          let x = startBounds.x;
+          let y = startBounds.y;
+          const { width, height } = startBounds;
+          let bounces = 0;
+          let lastTick = Date.now();
+
+          portraitWin.webContents.send('capri:toss', { phase: 'launch', bounces: 0 });
+
+          tossTimer = setInterval(() => {
+            if (!portraitWin || portraitWin.isDestroyed() || !portraitWin.isVisible()) {
+              stopToss();
+              return;
+            }
+
+            const tickNow = Date.now();
+            const stepSec = Math.min(0.032, Math.max(0.008, (tickNow - lastTick) / 1000));
+            lastTick = tickNow;
+
+            x += vx * stepSec;
+            y += vy * stepSec;
+
+            const area = screen.getDisplayMatching({
+              x: Math.round(x),
+              y: Math.round(y + BUBBLE_ROOM),
+              width,
+              height: Math.max(1, height - BUBBLE_ROOM),
+            }).workArea;
+
+            const minX = area.x;
+            const maxX = area.x + area.width - width;
+            const minY = area.y;
+            const maxY = area.y + area.height - height;
+
+            let hitEdge = false;
+            if (x <= minX) {
+              x = minX;
+              if (vx < 0) {
+                vx = -vx * 0.72;
+                hitEdge = true;
+              }
+            } else if (x >= maxX) {
+              x = maxX;
+              if (vx > 0) {
+                vx = -vx * 0.72;
+                hitEdge = true;
+              }
+            }
+
+            if (y <= minY) {
+              y = minY;
+              if (vy < 0) {
+                vy = -vy * 0.72;
+                hitEdge = true;
+              }
+            } else if (y >= maxY) {
+              y = maxY;
+              if (vy > 0) {
+                vy = -vy * 0.72;
+                hitEdge = true;
+              }
+            }
+
+            portraitWin.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+
+            if (hitEdge) {
+              bounces += 1;
+              portraitWin.webContents.send('capri:toss', { phase: 'bounce', bounces });
+            }
+
+            // Frame-rate normalized friction
+            const dragFactor = Math.pow(0.948, stepSec * 60);
+            vx *= dragFactor;
+            vy *= dragFactor;
+
+            if (Math.hypot(vx, vy) < 35) {
+              stopToss(true, bounces);
+            }
+          }, 16);
+
+          return;
+        }
+      }
+
+      if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
         const { x, y } = placeChat(portraitRect());
         chatWin.setBounds({ x, y, ...CHAT_SIZE });
       }

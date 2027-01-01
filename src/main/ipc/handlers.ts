@@ -34,6 +34,7 @@ import {
   isValidTimeZone,
   normalizeProactiveFrequency,
   normalizeProactiveSource,
+  normalizeUserGender,
   normalizeUserName,
   validateModelList,
 } from '../settings/store';
@@ -262,6 +263,16 @@ export function registerIpcHandlers(
     return { speechEnabled: enabled };
   });
 
+  ipcMain.handle('settings:set-ui-sounds-enabled', async (_event, enabled: unknown) => {
+    if (typeof enabled !== 'boolean') {
+      throw new Error('UI sound effects must be turned on or off.');
+    }
+
+    await settingsStore.update({ uiSoundsEnabled: enabled });
+    windows.broadcast('capri:ui-sounds-enabled', enabled);
+    return { uiSoundsEnabled: enabled };
+  });
+
   ipcMain.handle('settings:set-proactive', async (_event, raw: unknown) => {
     if (!raw || typeof raw !== 'object') {
       throw new Error('Invalid proactive settings.');
@@ -434,6 +445,15 @@ export function registerIpcHandlers(
     }
 
     const updated = await settingsStore.update({ userName: normalizeUserName(userName) });
+    return settingsStore.toRendererSettings(brain.getConfiguration(updated));
+  });
+
+  ipcMain.handle('settings:set-user-gender', async (_event, userGender: unknown) => {
+    if (userGender !== 'male' && userGender !== 'female' && userGender !== 'unspecified') {
+      throw new Error('Choose male, female, or prefer not to say.');
+    }
+
+    const updated = await settingsStore.update({ userGender: normalizeUserGender(userGender) });
     return settingsStore.toRendererSettings(brain.getConfiguration(updated));
   });
 
@@ -924,16 +944,28 @@ export function registerIpcHandlers(
     };
 
     let streamed = '';
-    const onText = (delta: string) => {
-      if (controller.signal.aborted) return;
-      streamed += delta;
-      windows.broadcast('capri:text-delta', { turnId, text: streamed });
-      const speakable = brain.cleanTextForSpeech(delta);
+    let speechPending = '';
+    const flushSpeechChunk = (rawChunk: string) => {
+      const speakable = brain.cleanTextForSpeech(rawChunk);
       if (speakable.trim()) {
         startSpeech();
         if (speech && activeSpeech === speech) {
           speech.push(speakable);
         }
+      }
+    };
+
+    const onText = (delta: string) => {
+      if (controller.signal.aborted) return;
+      streamed += delta;
+      windows.broadcast('capri:text-delta', { turnId, text: streamed });
+      // Buffer the trailing incomplete token so split ASCII emoticons (e.g. ":" + "D") clean cleanly
+      speechPending += delta;
+      const splitIdx = speechPending.search(/\s[^\s]*$/);
+      if (splitIdx !== -1) {
+        const ready = speechPending.slice(0, splitIdx + 1);
+        speechPending = speechPending.slice(splitIdx + 1);
+        flushSpeechChunk(ready);
       }
     };
 
@@ -968,6 +1000,11 @@ export function registerIpcHandlers(
       return { text: partial, turnId, cancelled: true };
     }
 
+    if (speechPending) {
+      flushSpeechChunk(speechPending);
+      speechPending = '';
+    }
+
     if (speech && activeSpeech === speech) {
       (speech as brain.TtsStreamSession).end();
     }
@@ -983,6 +1020,9 @@ export function registerIpcHandlers(
     if (typeof state === 'string') {
       windows.broadcast('capri:state', state, event.sender);
     }
+  });
+  ipcMain.on('win:overdrive', event => {
+    windows.broadcast('capri:overdrive', undefined, event.sender);
   });
   ipcMain.on('win:full', () => windows.showFull());
   ipcMain.on('win:portrait', () => windows.showPortrait());

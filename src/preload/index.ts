@@ -8,6 +8,7 @@ import type {
   ConfirmationRequest,
   ProactiveEvent,
   ToolUsage,
+  TossEvent,
   TranscriptEntry,
 } from '../shared/types';
 
@@ -72,6 +73,7 @@ const capriWindowApi: CapriWindowAPI = {
   setIgnoreMouse: ignore => ipcRenderer.send('win:ignore-mouse', ignore),
   showMenu: () => ipcRenderer.send('win:menu'),
   sendState: state => ipcRenderer.send('win:state', state),
+  triggerOverdrive: () => ipcRenderer.send('win:overdrive'),
   onState: callback => listen<CapriState>('capri:state', callback),
   onSync: callback => listen<TranscriptEntry[]>('capri:sync', callback),
   onToolUsage: callback => listen<ToolUsage>('capri:tool-usage', callback),
@@ -79,7 +81,10 @@ const capriWindowApi: CapriWindowAPI = {
   onSettingsOpen: callback => listenVoid('capri:settings-open', callback),
   onSettingsClose: callback => listenVoid('capri:settings-close', callback),
   onSpeechEnabled: callback => listen<boolean>('capri:speech-enabled', callback),
+  onUiSoundsEnabled: callback => listen<boolean>('capri:ui-sounds-enabled', callback),
   onChatVisibility: callback => listen<boolean>('capri:chat-visibility', callback),
+  onToss: callback => listen<TossEvent>('capri:toss', callback),
+  onOverdrive: callback => listenVoid('capri:overdrive', callback),
 };
 
 const capriSettingsApi: CapriSettingsAPI = {
@@ -94,6 +99,7 @@ const capriSettingsApi: CapriSettingsAPI = {
   setFishVoiceId: voiceId => ipcRenderer.invoke('settings:set-fish-voice-id', voiceId),
   setFishTtsModels: models => ipcRenderer.invoke('settings:set-fish-tts-models', models),
   setUserName: userName => ipcRenderer.invoke('settings:set-user-name', userName),
+  setUserGender: userGender => ipcRenderer.invoke('settings:set-user-gender', userGender),
   setRequireStart: requireStart => ipcRenderer.invoke('settings:set-require-start', requireStart),
   setStartInMini: startInMini => ipcRenderer.invoke('settings:set-start-in-mini', startInMini),
   setMinimizeToTray: minimizeToTray =>
@@ -112,6 +118,7 @@ const capriSettingsApi: CapriSettingsAPI = {
   selectExecutables: () => ipcRenderer.invoke('capri-settings:select-executables'),
   setSoftwarePaths: paths => ipcRenderer.invoke('capri-settings:set-software-paths', paths),
   setSpeechEnabled: enabled => ipcRenderer.invoke('settings:set-speech-enabled', enabled),
+  setUiSoundsEnabled: enabled => ipcRenderer.invoke('settings:set-ui-sounds-enabled', enabled),
   setProactive: proactive => ipcRenderer.invoke('settings:set-proactive', proactive),
   setTimeZone: timeZone => ipcRenderer.invoke('settings:set-time-zone', timeZone),
 };

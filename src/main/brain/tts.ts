@@ -15,11 +15,17 @@ export interface TtsStreamSession {
   done: Promise<void>;
 }
 
+const ASCII_EMOTICON_RE =
+  /(^|[\s([{"'])(?:[>:]?[:;=8][-o*']?[)DdpP(/\\|@3Oo*\]\[]|[xX]D|\^[_.-]?\^|[oO]_[oO]|T_T|;-;|<3)(?=$|[\s.,!?)}\]'"`])/g;
+const UNICODE_EMOJI_RE = /[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D]/gu;
+
 export function cleanTextForSpeech(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
+    .replace(UNICODE_EMOJI_RE, '')
+    .replace(ASCII_EMOTICON_RE, '$1')
     .replace(/[*_~#>]/g, '')
     .replace(/\s+/g, ' ');
 }

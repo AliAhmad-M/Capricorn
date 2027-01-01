@@ -28,6 +28,8 @@ interface ChatPanelProps {
   onCancel: () => void;
   onRespondConfirmation: (id: string, decision: ConfirmationDecision) => void;
   onNewChat: () => Promise<void>;
+  onComposerDragOver?: () => void;
+  onLongDraft?: () => void;
   onSessionOpened: (entries: TranscriptEntry[]) => void;
   onActiveCleared: () => void;
   onQuickSaveApiKey: (apiKey: string) => Promise<void>;
@@ -54,6 +56,8 @@ export function ChatPanel({
   onCancel,
   onRespondConfirmation,
   onNewChat,
+  onComposerDragOver,
+  onLongDraft,
   onSessionOpened,
   onActiveCleared,
   onQuickSaveApiKey,
@@ -83,6 +87,7 @@ export function ChatPanel({
   const recorderRef = useRef<VoiceRecorderController | null>(null);
   const promptHistoryRef = useRef<string[]>([]);
   const historyCursorRef = useRef(-1);
+  const longDraftFiredRef = useRef(false);
 
   const onSendRef = useRef(onSend);
   const onBusyOverrideRef = useRef(onBusyOverride);
@@ -188,6 +193,7 @@ export function ChatPanel({
     if (!query) return;
     promptHistoryRef.current = [query, ...promptHistoryRef.current.slice(0, 29)];
     historyCursorRef.current = -1;
+    longDraftFiredRef.current = false;
     setInputValue('');
     void onSend(query);
   };
@@ -529,7 +535,10 @@ export function ChatPanel({
             onSubmit={handleSubmit}
             onDragOver={e => {
               e.preventDefault();
-              setDragOver(true);
+              if (!dragOver) {
+                setDragOver(true);
+                onComposerDragOver?.();
+              }
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
@@ -545,8 +554,15 @@ export function ChatPanel({
               disabled={busy}
               hidden={recording}
               onInput={e => {
-                setInputValue((e.target as HTMLTextAreaElement).value);
+                const next = (e.target as HTMLTextAreaElement).value;
+                setInputValue(next);
                 historyCursorRef.current = -1;
+                if (next.trim().length === 0) {
+                  longDraftFiredRef.current = false;
+                } else if (!longDraftFiredRef.current && next.trim().length >= 65) {
+                  longDraftFiredRef.current = true;
+                  onLongDraft?.();
+                }
               }}
               onKeyDown={handleKeyDown}
             />

@@ -37,6 +37,8 @@ export interface ShortcutRegistrationStatus {
   summonMiniRegistered: boolean;
 }
 
+export type UserGender = 'male' | 'female' | 'unspecified';
+
 export type ProactiveFrequency = 'rare' | 'normal' | 'chatty';
 
 export type ProactiveSource = 'mix' | 'llm' | 'local';
@@ -73,6 +75,7 @@ export interface AppSettings {
   gameExecutableNicknames: Record<string, string>;
   softwareExecutableNicknames: Record<string, string>;
   userName: string;
+  userGender: UserGender;
   startDirectory: string;
   requireStart: boolean;
   startInMini: boolean;
@@ -92,6 +95,7 @@ export interface AppSettings {
   proxyUrl: string;
   inviteCode: string;
   speechEnabled: boolean;
+  uiSoundsEnabled: boolean;
   proactiveEnabled: boolean;
   proactiveFrequency: ProactiveFrequency;
   proactiveSource: ProactiveSource;
@@ -245,6 +249,11 @@ export type ViewMode = 'full' | 'portrait' | 'chat' | 'settings';
 
 export type CapriState = 'idle' | 'think' | 'eureka' | 'respond';
 
+export interface TossEvent {
+  phase: 'launch' | 'bounce' | 'stop';
+  bounces: number;
+}
+
 export interface ExecutableEntry {
   name: string;
   nickname: string;
@@ -310,6 +319,7 @@ export interface CapriWindowAPI {
   setIgnoreMouse: (ignore: boolean) => void;
   showMenu: () => void;
   sendState: (state: CapriState) => void;
+  triggerOverdrive: () => void;
   onState: (callback: (state: CapriState) => void) => () => void;
   onSync: (callback: (transcript: TranscriptEntry[]) => void) => () => void;
   onToolUsage: (callback: (toolUsage: ToolUsage) => void) => () => void;
@@ -317,7 +327,10 @@ export interface CapriWindowAPI {
   onSettingsOpen: (callback: () => void) => () => void;
   onSettingsClose: (callback: () => void) => () => void;
   onSpeechEnabled: (callback: (enabled: boolean) => void) => () => void;
+  onUiSoundsEnabled: (callback: (enabled: boolean) => void) => () => void;
   onChatVisibility: (callback: (open: boolean) => void) => () => void;
+  onToss: (callback: (event: TossEvent) => void) => () => void;
+  onOverdrive: (callback: () => void) => () => void;
 }
 
 export interface CapriSettingsAPI {
@@ -345,6 +358,7 @@ export interface CapriSettingsAPI {
   setFishVoiceId: (voiceId: string) => Promise<{ fishVoiceId: string }>;
   setFishTtsModels: (models: string[]) => Promise<{ fishTtsModels: string[] }>;
   setUserName: (userName: string) => Promise<RendererSettings>;
+  setUserGender: (userGender: UserGender) => Promise<RendererSettings>;
   setRequireStart: (requireStart: boolean) => Promise<{ requireStart: boolean }>;
   setStartInMini: (startInMini: boolean) => Promise<{ startInMini: boolean }>;
   setMinimizeToTray: (minimizeToTray: boolean) => Promise<{ minimizeToTray: boolean }>;
@@ -370,6 +384,7 @@ export interface CapriSettingsAPI {
   selectExecutables: () => Promise<string[]>;
   setSoftwarePaths: (paths: string[]) => Promise<string[]>;
   setSpeechEnabled: (enabled: boolean) => Promise<{ speechEnabled: boolean }>;
+  setUiSoundsEnabled: (enabled: boolean) => Promise<{ uiSoundsEnabled: boolean }>;
   setProactive: (options: {
     proactiveEnabled?: boolean;
     proactiveFrequency?: ProactiveFrequency;

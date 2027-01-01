@@ -1,6 +1,9 @@
 // Streams 16-bit signed little-endian mono PCM audio chunks via WebAudio
+// with a real-time AnalyserNode so UI elements can react to Capri's voice.
 export class CapriStreamPlayer {
   ctx: AudioContext | null = null;
+  analyser: AnalyserNode | null = null;
+  private analyserBins: Uint8Array<ArrayBuffer> | null = null;
   turnId: number | null = null;
   sampleRate = 44100;
   startTime: number | null = null;
@@ -15,7 +18,14 @@ export class CapriStreamPlayer {
     this.turnId = turnId;
     this.sampleRate = sampleRate;
     this.ended = false;
-    this.ctx ??= new AudioContext({ latencyHint: 'interactive' });
+    if (!this.ctx) {
+      this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.72;
+      this.analyser.connect(this.ctx.destination);
+      this.analyserBins = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
+    }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
@@ -45,7 +55,7 @@ export class CapriStreamPlayer {
 
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.ctx.destination);
+    source.connect(this.analyser ?? this.ctx.destination);
 
     const now = this.ctx.currentTime;
     if (this.nextTime < now) this.nextTime = now + 0.05;
@@ -58,6 +68,24 @@ export class CapriStreamPlayer {
       this.sources.delete(source);
       this.checkFinished();
     };
+  }
+
+  isPlaying(): boolean {
+    return this.sources.size > 0;
+  }
+
+  /** Returns normalized real-time speech loudness in [0, 1]. */
+  getLevel(): number {
+    if (!this.analyser || !this.analyserBins || this.sources.size === 0) return 0;
+    this.analyser.getByteTimeDomainData(this.analyserBins);
+    let sumSq = 0;
+    for (const sample of this.analyserBins) {
+      const norm = (sample - 128) / 128;
+      sumSq += norm * norm;
+    }
+    const rms = Math.sqrt(sumSq / this.analyserBins.length);
+    // Speech RMS typically sits in 0.02..0.28; boost gently and clamp to [0, 1]
+    return Math.min(1, Math.max(0, (rms - 0.012) * 4.4));
   }
 
   end(turnId: number): void {
