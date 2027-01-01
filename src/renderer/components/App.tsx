@@ -258,6 +258,7 @@ export function App() {
 
   const triggerKonamiOverdrive = useCallback(() => {
     applyOverdrive(true);
+    window.capriWindow?.recordInteraction('konami');
     if (INITIAL_VIEW !== 'full') {
       window.capriWindow?.triggerOverdrive();
     }

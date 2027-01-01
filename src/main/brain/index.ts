@@ -12,6 +12,7 @@ import type {
   ToolUsage,
 } from '../../shared/types';
 import { getChatHistoryStore } from '../history/store';
+import { getInteractionMemoryStore } from '../memory/interactions';
 import { resolveProxyAccess } from '../settings/proxy';
 import { normalizeModelList } from '../settings/store';
 import { defaultToolRegistry } from '../tools/registry';
@@ -336,7 +337,8 @@ export async function generateProactiveLine(
   signal?: AbortSignal
 ): Promise<string> {
   const models = getTextModels(settings);
-  const { system, user } = buildProactivePrompt(context, settings);
+  const interactionContext = getInteractionMemoryStore().formatPromptContext();
+  const { system, user } = buildProactivePrompt(context, settings, interactionContext);
   const recent = recentConversation
     .filter(
       (m): m is { role: 'user' | 'assistant'; content: string } =>
@@ -400,8 +402,9 @@ export async function ask(
 ): Promise<AskResult> {
   const { signal, confirm } = options;
   const userTimestamp = new Date().toISOString();
+  const interactionContext = getInteractionMemoryStore().formatPromptContext();
   const messages: ConversationMessage[] = [
-    { role: 'system', content: buildSystemPrompt(settings) },
+    { role: 'system', content: buildSystemPrompt(settings, undefined, interactionContext) },
     ...trimHistory(conversation),
     { role: 'user', content: query },
   ];

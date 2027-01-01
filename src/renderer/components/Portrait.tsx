@@ -699,6 +699,7 @@ export function Portrait({
               dizzyDuringDrag = true;
               shakeReversals = [];
               winApi?.closeChat();
+              winApi?.recordInteraction('shake');
               setDizzy(true);
               setGlitchTick(t => t + 1);
               setDragSpeech(pickNonRepeating(DIZZY_LINES));
@@ -747,6 +748,7 @@ export function Portrait({
 
         if (inCorner && stateRef.current === 'idle' && now - lastCornerAtRef.current > 12_000) {
           lastCornerAtRef.current = now;
+          winApi?.recordInteraction('corner');
           setDragSpeech(pickNonRepeating(CORNER_LINES));
           playUiSfx('bubble', uiSoundsRef.current);
           if (miniBubbleTimerRef.current) clearTimeout(miniBubbleTimerRef.current);
@@ -855,6 +857,7 @@ export function Portrait({
     pokeAnimTimerRef.current = setTimeout(() => setPokeAnim('none'), 520);
 
     playUiSfx('pat', uiSoundsRef.current);
+    window.capriWindow?.recordInteraction('headpat');
     onMoodPulseRef.current?.('happy', 180_000);
     showFullBubble(pickNonRepeating(PAT_LINES), {
       tone: 'warm',
@@ -875,6 +878,7 @@ export function Portrait({
     const isRapid = count >= 6;
     const isTeasing = count >= 3 && count < 6;
 
+    window.capriWindow?.recordInteraction(isRapid ? 'poke_hard' : 'poke');
     setDrowsy(false);
     spawnSpark(clientX, clientY, isRapid ? 'intense' : 'normal');
     setGlitchTick(t => t + 1);

@@ -26,6 +26,7 @@ import * as brain from '../brain';
 import { getChatHistoryStore } from '../history/store';
 import { applyLoginItemSetting } from '../lifecycle/autostart';
 import { normalizeAccelerator } from '../lifecycle/shortcuts';
+import { getInteractionMemoryStore, isInteractionKind } from '../memory/interactions';
 import { checkInviteStatus, normalizeProxyUrl, resolveEffectiveProxyUrl } from '../settings/proxy';
 import { buildSecretStatus } from '../settings/secrets';
 import {
@@ -1023,6 +1024,11 @@ export function registerIpcHandlers(
   });
   ipcMain.on('win:overdrive', event => {
     windows.broadcast('capri:overdrive', undefined, event.sender);
+  });
+  ipcMain.on('win:interaction', (_event, kind: unknown) => {
+    if (isInteractionKind(kind)) {
+      void getInteractionMemoryStore().record(kind);
+    }
   });
   ipcMain.on('win:full', () => windows.showFull());
   ipcMain.on('win:portrait', () => windows.showPortrait());

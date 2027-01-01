@@ -254,6 +254,9 @@ export interface TossEvent {
   bounces: number;
 }
 
+export type InteractionKind =
+  'poke' | 'poke_hard' | 'headpat' | 'drag' | 'shake' | 'toss' | 'corner' | 'konami';
+
 export interface ExecutableEntry {
   name: string;
   nickname: string;
@@ -320,6 +323,7 @@ export interface CapriWindowAPI {
   showMenu: () => void;
   sendState: (state: CapriState) => void;
   triggerOverdrive: () => void;
+  recordInteraction: (kind: InteractionKind) => void;
   onState: (callback: (state: CapriState) => void) => () => void;
   onSync: (callback: (transcript: TranscriptEntry[]) => void) => () => void;
   onToolUsage: (callback: (toolUsage: ToolUsage) => void) => () => void;

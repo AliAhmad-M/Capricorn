@@ -9,6 +9,7 @@ import { registerIpcHandlers, type IpcController } from './ipc/handlers';
 import { applyLoginItemSetting } from './lifecycle/autostart';
 import { createShortcutManager } from './lifecycle/shortcuts';
 import { createTrayController, type TrayController } from './lifecycle/tray';
+import { getInteractionMemoryStore } from './memory/interactions';
 import { createProactiveEngine, type ProactiveEngine } from './proactive/engine';
 import { getSettingsStore } from './settings/store';
 import { createWindowManager } from './windows/windowManager';
@@ -26,6 +27,7 @@ if (!hasSingleInstanceLock) {
 }
 
 const settingsStore = getSettingsStore();
+const interactionMemory = getInteractionMemoryStore();
 let trayController: TrayController | null = null;
 let ipcController: IpcController | null = null;
 let proactiveEngine: ProactiveEngine | null = null;
@@ -33,6 +35,9 @@ let proactiveEngine: ProactiveEngine | null = null;
 const windows = createWindowManager({
   shouldMinimizeToTray: () => settingsStore.get().minimizeToTray,
   onVisibilityChanged: hiddenToTray => shortcuts.setSummonActive(hiddenToTray),
+  onInteraction: kind => {
+    void interactionMemory.record(kind);
+  },
   onQuitRequested: () => {
     windows.setQuitting(true);
     app.quit();
@@ -78,6 +83,12 @@ if (hasSingleInstanceLock) {
       await settingsStore.load();
     } catch (error) {
       console.error('Failed to load settings:', (error as Error).message);
+    }
+
+    try {
+      await interactionMemory.load();
+    } catch (error) {
+      console.error('Failed to load interaction memory:', (error as Error).message);
     }
 
     const currentSettings = settingsStore.get();

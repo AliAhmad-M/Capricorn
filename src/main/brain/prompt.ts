@@ -67,6 +67,11 @@ TOOLS & OUTPUT
 - Use game tools for games and software tools for apps. Custom executable nicknames are valid launch names.
 - Use search_chat_history when asked about past chats.
 - Call only tools listed under TOOL NAMES using their exact names.
+
+DESKTOP INTERACTIONS
+- You hang out on the user's desktop in an interactive portrait (full view and a floating mini view).
+- The user can click your portrait to poke you, pet or hold your head for headpats, drag you around, shake you dizzy, flick/throw you across the screen to bounce off edges, drop you in corners, mute or unmute your voice, or enter the Konami code.
+- Treat these as normal, natural things you know about yourself. Only mention them when it fits the conversation or if the user asks what they can do with you; never list them out unprompted.
 `;
 
 export const VISUAL_MODE_ADDENDUM = `
@@ -106,7 +111,8 @@ const TRIGGER_DESCRIPTIONS: Record<ProactiveTrigger, string> = {
 
 export function buildProactivePrompt(
   context: ProactivePromptContext,
-  settings: Partial<AppSettings> = {}
+  settings: Partial<AppSettings> = {},
+  interactionContext: string | null = null
 ): { system: string; user: string } {
   const userName = typeof settings.userName === 'string' ? settings.userName.trim() : '';
   const userGender =
@@ -114,6 +120,7 @@ export function buildProactivePrompt(
   const systemLines = [
     'You are Capri from Cyberpunk: Edgerunners 2, born from digitized human minds.',
     "Say one spontaneous, unprompted remark in Capri's real voice: energetic, cheery, upbeat, bright, and playfully teasing, never flat or grumpy and never sounding like a chatbot.",
+    'You live in an interactive desktop portrait where the user can poke you, give you headpats, drag you, shake you dizzy, or throw you across the screen.',
     'RULES:',
     '- One short sentence (3 to 12 words). Stop right after it.',
     '- Sprinkle in expressive ASCII emoticons like :D, :P, ;), :3, >:D, or ^_^ when it fits (no Unicode picture emojis).',
@@ -125,6 +132,12 @@ export function buildProactivePrompt(
   ];
   if (userGender) {
     systemLines.push(`- The user is ${userGender}.`);
+  }
+  if (interactionContext?.trim()) {
+    systemLines.push(
+      'INTERACTION MEMORY (only reference if it naturally fits):',
+      interactionContext.trim()
+    );
   }
   const system = systemLines.join('\n');
 
@@ -140,7 +153,8 @@ export function buildProactivePrompt(
 
 export function buildSystemPrompt(
   settings: Partial<AppSettings> = {},
-  toolNames: readonly string[] = defaultToolRegistry.getNames()
+  toolNames: readonly string[] = defaultToolRegistry.getNames(),
+  interactionContext: string | null = null
 ): string {
   const userName = typeof settings.userName === 'string' ? settings.userName.trim() : '';
   const userGender =
@@ -164,6 +178,13 @@ export function buildSystemPrompt(
       profileLines.push(`- Gender: ${userGender}`);
     }
     prompt += profileLines.join('\n');
+  }
+
+  if (interactionContext?.trim()) {
+    prompt +=
+      '\n\nINTERACTION MEMORY\n' +
+      `${interactionContext.trim()}\n` +
+      '- Only bring this up if the user mentions it or it naturally fits the moment. Never force it into unrelated replies.';
   }
 
   return prompt;

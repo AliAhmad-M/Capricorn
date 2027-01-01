@@ -10,11 +10,12 @@ import {
   PORTRAIT_SIZE,
   PORTRAIT_WINDOW,
 } from '../../shared/constants';
-import type { TranscriptEntry } from '../../shared/types';
+import type { InteractionKind, TranscriptEntry } from '../../shared/types';
 
 export interface WindowManagerOptions {
   shouldMinimizeToTray?: () => boolean;
   onVisibilityChanged?: (hiddenToTray: boolean) => void;
+  onInteraction?: (kind: InteractionKind) => void;
   onQuitRequested?: () => void;
 }
 
@@ -578,6 +579,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
 
         if (speed >= 420) {
           closeChat();
+          options.onInteraction?.('toss');
           const maxSpeed = 2300;
           if (speed > maxSpeed) {
             const scale = maxSpeed / speed;
@@ -668,6 +670,8 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
           return;
         }
       }
+
+      options.onInteraction?.('drag');
 
       if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
         const { x, y } = placeChat(portraitRect());
