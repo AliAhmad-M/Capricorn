@@ -15,6 +15,11 @@ import { createWindowManager } from './windows/windowManager';
 
 app.setAppUserModelId('com.ali.capricorn');
 
+// Portable builds unpack into %TEMP%, where Windows AppContainer lacks DLL read/execute ACLs
+if (process.platform === 'win32' && process.env['PORTABLE_EXECUTABLE_DIR']) {
+  app.commandLine.appendSwitch('no-sandbox');
+}
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();

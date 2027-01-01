@@ -47,9 +47,16 @@
   "build": {
     "appId": "com.ali.capricorn",
     "productName": "Capricorn",
+    "directories": {
+      "output": "release"
+    },
     "files": [
-      "dist/**/*",
+      "dist/main/**/*",
+      "dist/preload/**/*",
+      "dist/renderer/**/*",
+      "dist/shared/**/*",
       "assets/**/*",
+      "app-icon.ico",
       "package.json",
       "!.env",
       "!settings.json"
