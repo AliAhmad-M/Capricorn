@@ -16,8 +16,22 @@ export interface TtsStreamSession {
 }
 
 const ASCII_EMOTICON_RE =
-  /(^|[\s([{"'])(?:[>:]?[:;=8][-o*']?[)DdpP(/\\|@3Oo*\]\[]|[xX]D|\^[_.-]?\^|[oO]_[oO]|T_T|;-;|<3)(?=$|[\s.,!?)}\]'"`])/g;
-const UNICODE_EMOJI_RE = /[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D]/gu;
+  /(^|[\s([{"'])(>?:[-o*']?[)DdpP(/\\|@3Oo*\]\[]|[:;=8][-o*']?[)DdpP(/\\|@3Oo*\]\[]|[xX]D|\^[_.-]?\^|[oO]_[oO]|T_T|;-;|:'\(|<3)(?=$|[\s.,!?)}\]'"`])/g;
+const UNICODE_EMOJI_RE = /(?![\u0000-\u00FF])[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D]+/gu;
+
+function emoticonToSpeechSound(token: string): string {
+  const t = token.trim();
+  if (/^(?:[:=]-?D)$/.test(t)) return 'hehehe!';
+  if (/^[xX]D$/.test(t)) return 'hahaha!';
+  if (/^>[:;]-?[)D]$/.test(t)) return 'heheh!';
+  if (/^(?:[:;]-?[pP]|[:=]-?[)3]|\^[_.-]?\^)$/.test(t)) return 'hehe!';
+  if (/^;-?[)D]$/.test(t)) return 'heh!';
+  if (/^(?:[:=]-?\(|:'\(|T_T|;-;)$/.test(t)) return 'aww...';
+  if (/^(?:[:=]-?[oO]|[oO]_[oO])$/.test(t)) return 'whoa!';
+  if (/^[:=]-?[\\/]$/.test(t)) return 'hmm...';
+  if (t === '<3') return 'aww!';
+  return '';
+}
 
 export function cleanTextForSpeech(text: string): string {
   return text
@@ -25,7 +39,10 @@ export function cleanTextForSpeech(text: string): string {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(UNICODE_EMOJI_RE, '')
-    .replace(ASCII_EMOTICON_RE, '$1')
+    .replace(ASCII_EMOTICON_RE, (_match, prefix: string, emoticon: string) => {
+      const sound = emoticonToSpeechSound(emoticon);
+      return sound ? `${prefix}${sound}` : prefix;
+    })
     .replace(/[*_~#>]/g, '')
     .replace(/\s+/g, ' ');
 }

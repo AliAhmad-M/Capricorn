@@ -68,6 +68,7 @@ export function createDefaultSettings(): AppSettings {
     proactiveEnabled: true,
     proactiveFrequency: 'normal',
     proactiveSource: 'mix',
+    shellCommandEnabled: false,
   };
 }
 
@@ -371,6 +372,7 @@ export class SettingsStore {
       proactiveEnabled: saved['proactiveEnabled'] !== false,
       proactiveFrequency: normalizeProactiveFrequency(saved['proactiveFrequency']),
       proactiveSource: normalizeProactiveSource(saved['proactiveSource']),
+      shellCommandEnabled: saved['shellCommandEnabled'] === true,
       groqApiKey: resolvedSecrets.groqApiKey,
       braveApiKey: resolvedSecrets.braveApiKey,
       fishApiKey: resolvedSecrets.fishApiKey,

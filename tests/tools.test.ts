@@ -12,9 +12,9 @@ import { defaultToolRegistry } from '../src/main/tools/registry';
 import { assertPublicUrl } from '../src/main/tools/web';
 
 describe('ToolRegistry', () => {
-  it('registers all 22 core tools with unique names and activity labels', () => {
+  it('registers all core and desktop tools with unique names and activity labels', () => {
     const names = defaultToolRegistry.getNames();
-    expect(names.length).toBe(22);
+    expect(names.length).toBe(45);
     expect(defaultToolRegistry.getActivityLabel('web_search')).toBe('Searching the web...');
     expect(defaultToolRegistry.getActivityLabel('unknown_tool')).toBe('Working...');
   });
@@ -40,6 +40,29 @@ describe('ToolRegistry', () => {
     );
     expect(res.ok).toBe(true);
     expect(res.result).toContain('UTC');
+  });
+
+  it('marks optional parameters nullable for Groq schema validation and strips null args', async () => {
+    const defs = defaultToolRegistry.getDefinitions();
+    const brightness = defs.find(d => d.function?.name === 'screen_brightness');
+    const levelProp = (
+      brightness?.function?.parameters as { properties?: Record<string, { type?: unknown }> }
+    )?.properties?.['level'];
+    expect(levelProp?.type).toEqual(['number', 'null']);
+
+    const res = await defaultToolRegistry.executeCall({
+      function: {
+        name: 'calculate',
+        arguments: JSON.stringify({
+          expression: '2 + 2',
+          value: null,
+          from_unit: null,
+          to_unit: null,
+        }),
+      },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.result).toBe('2 + 2 = 4');
   });
 });
 

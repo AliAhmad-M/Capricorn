@@ -1,5 +1,10 @@
 const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
+const UNICODE_EMOJI_RE = /(?![\u0000-\u00FF])[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D]+/gu;
+
+export function stripUnicodeEmojis(text: string): string {
+  return text.replace(UNICODE_EMOJI_RE, '').replace(/ {2,}/g, ' ');
+}
 
 function partialTagLength(text: string, tag: string): number {
   const max = Math.min(text.length, tag.length - 1);
@@ -57,7 +62,7 @@ export class StreamCleaner {
   }
 
   clean(text: string): string {
-    let result = text.replace(/\s*[—–]\s*/g, ', ');
+    let result = stripUnicodeEmojis(text.replace(/\s*[—–]\s*/g, ', '));
     if (!this.started) {
       result = result.trimStart();
       if (result) this.started = true;
@@ -69,5 +74,5 @@ export class StreamCleaner {
 export function stripReasoning(text: string): string {
   const end = text.lastIndexOf(THINK_CLOSE);
   const answer = end === -1 ? text : text.slice(end + THINK_CLOSE.length);
-  return answer.replace(/<think>[\s\S]*$/i, '').trim();
+  return stripUnicodeEmojis(answer.replace(/<think>[\s\S]*$/i, '')).trim();
 }

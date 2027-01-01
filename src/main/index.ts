@@ -10,7 +10,10 @@ import { applyLoginItemSetting } from './lifecycle/autostart';
 import { createShortcutManager } from './lifecycle/shortcuts';
 import { createTrayController, type TrayController } from './lifecycle/tray';
 import { getInteractionMemoryStore } from './memory/interactions';
+import { getAppIndexer } from './os/appIndexer';
+import { disposePowerShellWorker } from './os/psWorker';
 import { createProactiveEngine, type ProactiveEngine } from './proactive/engine';
+import { createSchedulerEngine, type SchedulerEngine } from './scheduler/engine';
 import { getSettingsStore } from './settings/store';
 import { createWindowManager } from './windows/windowManager';
 
@@ -31,6 +34,7 @@ const interactionMemory = getInteractionMemoryStore();
 let trayController: TrayController | null = null;
 let ipcController: IpcController | null = null;
 let proactiveEngine: ProactiveEngine | null = null;
+let schedulerEngine: SchedulerEngine | null = null;
 
 const windows = createWindowManager({
   shouldMinimizeToTray: () => settingsStore.get().minimizeToTray,
@@ -137,11 +141,26 @@ if (hasSingleInstanceLock) {
       onDeliver: payload => ipcController?.deliverProactiveMessage(payload),
     });
     proactiveEngine.start();
+
+    schedulerEngine = createSchedulerEngine({
+      onAlert: payload => ipcController?.deliverScheduledAlert(payload),
+    });
+    void schedulerEngine.start();
+
+    // Non-blocking background warm-up of installed apps/games cache
+    void getAppIndexer()
+      .ensureReady()
+      .catch(error => {
+        console.error('Background app index scan failed:', (error as Error).message);
+      });
   });
 
   app.on('will-quit', () => {
     proactiveEngine?.stop();
     proactiveEngine = null;
+    schedulerEngine?.stop();
+    schedulerEngine = null;
+    disposePowerShellWorker();
     shortcuts.unregisterAll();
     trayController?.destroy();
     trayController = null;

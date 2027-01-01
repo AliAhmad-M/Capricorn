@@ -23,6 +23,12 @@ describe('StreamCleaner', () => {
     expect(output.trim()).toBe('Hello');
     expect(output).not.toContain('never finished');
   });
+  it('strips Unicode picture emojis while preserving ASCII emoticons', () => {
+    const cleaner = new StreamCleaner();
+    const output = cleaner.push('Heyyy! 😄✨ Looking good :D') + cleaner.flush();
+    expect(output).toBe('Heyyy! Looking good :D');
+    expect(stripReasoning('Nice work! 🔥 :P')).toBe('Nice work! :P');
+  });
 });
 
 describe('stripReasoning', () => {
@@ -33,14 +39,17 @@ describe('stripReasoning', () => {
 });
 
 describe('cleanTextForSpeech', () => {
-  it('strips ASCII emoticons and Unicode emojis without breaking times or words', () => {
-    expect(cleanTextForSpeech('Heyyy!! I love it! :D').trim()).toBe('Heyyy!! I love it!');
+  it('converts common ASCII emoticons to spoken sounds and strips Unicode emojis', () => {
+    expect(cleanTextForSpeech('Heyyy!! I love it! :D').trim()).toBe('Heyyy!! I love it! hehehe!');
     expect(cleanTextForSpeech("Let's do something fun! >:D").trim()).toBe(
-      "Let's do something fun!"
+      "Let's do something fun! heheh!"
     );
-    expect(cleanTextForSpeech('Just messing with ya! :P ;) :3 ^_^ xD <3').trim()).toBe(
-      'Just messing with ya!'
+    expect(cleanTextForSpeech('That is hilarious xD').trim()).toBe('That is hilarious hahaha!');
+    expect(cleanTextForSpeech('Wait what?! :O').trim()).toBe('Wait what?! whoa!');
+    expect(cleanTextForSpeech('Oh no :( ').trim()).toBe('Oh no aww...');
+    expect(cleanTextForSpeech('Not sure :/').trim()).toBe('Not sure hmm...');
+    expect(cleanTextForSpeech("It's 10:30 right now! 😄 :D").trim()).toBe(
+      "It's 10:30 right now! hehehe!"
     );
-    expect(cleanTextForSpeech("It's 10:30 right now! :D").trim()).toBe("It's 10:30 right now!");
   });
 });

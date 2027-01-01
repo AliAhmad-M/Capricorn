@@ -11,10 +11,16 @@ export type ToolConfirmFn = (params: {
   risk: ConfirmationRisk;
 }) => Promise<boolean>;
 
+export interface VisionAttachment {
+  dataUrl: string;
+  label: string;
+}
+
 export interface ToolContext {
   settings: Partial<AppSettings>;
   signal?: AbortSignal;
   confirm?: ToolConfirmFn;
+  onVisionCapture?: (attachment: VisionAttachment) => void;
 }
 
 export interface ToolSpec {

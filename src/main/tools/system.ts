@@ -1,6 +1,6 @@
-import { spawn } from 'child_process';
 import * as os from 'os';
 
+import { runPowerShellJson } from '../os/psWorker';
 import type { ToolSpec } from './types';
 
 const SYSTEM_USAGE_CACHE_MS = 2500;
@@ -51,65 +51,6 @@ async function getCpuUsage(): Promise<number> {
   return Math.round(((total - idle) / total) * 1000) / 10;
 }
 
-function runPowerShell(script: string, timeoutMs = 15_000): Promise<unknown> {
-  if (process.platform !== 'win32') {
-    throw new Error('System monitoring through PowerShell is only available on Windows.');
-  }
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true }
-    );
-    let stdout = '';
-    let stderr = '';
-    let timedOut = false;
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-    }, timeoutMs);
-
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on('error', (error: Error) => {
-      clearTimeout(timer);
-      reject(new Error(`Could not start PowerShell: ${error.message}`));
-    });
-    child.on('close', (code: number | null) => {
-      clearTimeout(timer);
-
-      if (timedOut) {
-        reject(new Error('System monitoring timed out while querying Windows.'));
-        return;
-      }
-      if (code !== 0) {
-        reject(
-          new Error(
-            `Windows system query failed: ${stderr.trim() || `PowerShell exited with code ${code}.`}`
-          )
-        );
-        return;
-      }
-
-      try {
-        resolve(JSON.parse(stdout.trim()));
-      } catch {
-        reject(
-          new Error(`Windows system query returned invalid data: ${stderr.trim() || stdout.trim()}`)
-        );
-      }
-    });
-  });
-}
-
 const BATTERY_STATUS_LABELS: Record<number, string> = {
   0: 'Unknown',
   1: 'Discharging',
@@ -141,8 +82,11 @@ async function sampleSystemUsage(): Promise<string> {
     '[PSCustomObject]@{ gpuAdapters = $gpuAdapters; gpuEngines = $gpuEngines; gpuCounterError = $gpuCounterError; disks = $disks; batteries = $batteries } | ConvertTo-Json -Depth 5 -Compress',
   ].join('; ');
 
-  const [cpuPercent, rawWindowsData] = await Promise.all([getCpuUsage(), runPowerShell(script)]);
-  const windowsData = rawWindowsData as WindowsSystemUsageData;
+  const [cpuPercent, rawWindowsData] = await Promise.all([
+    getCpuUsage(),
+    runPowerShellJson<WindowsSystemUsageData>(script),
+  ]);
+  const windowsData = rawWindowsData;
   const totalMemory = os.totalmem();
   const freeMemory = os.freemem();
 
@@ -243,7 +187,7 @@ async function listResourceProcesses(limitArg: unknown): Promise<string> {
     '[PSCustomObject]@{ processCount = $all.Count; sampleSeconds = [Math]::Round($elapsedSeconds, 2); topCpu = @($all | Sort-Object cpuPercent -Descending | Select-Object -First $limit); topMemory = @($all | Sort-Object memoryMB -Descending | Select-Object -First $limit) } | ConvertTo-Json -Depth 5 -Compress',
   ].join('; ');
 
-  return JSON.stringify(await runPowerShell(script, 20_000), null, 2);
+  return JSON.stringify(await runPowerShellJson(script, 20_000), null, 2);
 }
 
 async function checkNetworkConnectivity(): Promise<string> {

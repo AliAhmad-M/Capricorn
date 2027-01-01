@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types';
 import { CapriStreamPlayer } from '../audio/streamPlayer';
 import { playUiSfx } from '../audio/uiSfx';
+import { playVoiceSfx } from '../audio/voiceSfx';
 import { ChatPanel } from './ChatPanel';
 import { Loader } from './Loader';
 import { Portrait, type CapriMood, type PortraitReaction } from './Portrait';
@@ -104,6 +105,7 @@ export function App() {
   const [toolActivities, setToolActivities] = useState<ToolActivityItem[]>([]);
   const [confirmations, setConfirmations] = useState<ConfirmationRequest[]>([]);
   const [proactiveSpeech, setProactiveSpeech] = useState<string | null>(null);
+  const [screenNotice, setScreenNotice] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
 
   const playerRef = useRef<CapriStreamPlayer | null>(null);
@@ -114,6 +116,7 @@ export function App() {
   const proactiveTurnIdRef = useRef<number | null>(null);
   const proactiveSpeechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const proactiveStateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const screenNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overdriveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceRafRef = useRef<number>(0);
@@ -244,6 +247,9 @@ export function App() {
 
       if (playAudio) {
         playUiSfx('konami', uiSoundsEnabledRef.current);
+        if (stateRef.current !== 'respond') {
+          playVoiceSfx('konami', speechEnabledRef.current);
+        }
       }
       pulseMood('happy', 180_000);
       triggerReaction(pickLine(KONAMI_LINES), {
@@ -474,6 +480,14 @@ export function App() {
         }),
         capri.onConfirmResolved(({ id }) => {
           setConfirmations(prev => prev.filter(item => item.id !== id));
+        }),
+        capri.onScreenCapture(({ label }) => {
+          setScreenNotice(`Screen captured (${label})`);
+          if (screenNoticeTimerRef.current) clearTimeout(screenNoticeTimerRef.current);
+          screenNoticeTimerRef.current = setTimeout(() => {
+            setScreenNotice(null);
+            screenNoticeTimerRef.current = null;
+          }, 2800);
         })
       );
     }
@@ -568,6 +582,7 @@ export function App() {
       for (const cleanup of cleanups) cleanup();
       if (proactiveSpeechTimerRef.current) clearTimeout(proactiveSpeechTimerRef.current);
       if (proactiveStateTimerRef.current) clearTimeout(proactiveStateTimerRef.current);
+      if (screenNoticeTimerRef.current) clearTimeout(screenNoticeTimerRef.current);
     };
   }, [applyOverdrive, finishSpeech, handleCancel, refreshSettings, updateState]);
 
@@ -657,7 +672,7 @@ export function App() {
   }, [finishSpeech, updateState]);
 
   const handleSend = useCallback(
-    async (rawQuery: string) => {
+    async (rawQuery: string, sendOptions?: { attachScreen?: boolean }) => {
       const query = rawQuery.trim();
       if (!query || busyRef.current) return;
 
@@ -687,7 +702,10 @@ export function App() {
 
       try {
         const result = window.capri
-          ? await window.capri.ask(query, { speak: true })
+          ? await window.capri.ask(query, {
+              speak: true,
+              ...(sendOptions?.attachScreen ? { attachScreen: true } : {}),
+            })
           : { text: `Demo mode. You asked: "${query}".`, turnId: 0 };
         responseText = result.text ?? '';
         cancelled = result.cancelled === true;
@@ -851,6 +869,7 @@ export function App() {
             streamingText={streamingText}
             toolActivities={toolActivities}
             confirmations={confirmations}
+            screenNotice={screenNotice}
             hasBrainAccess={settings ? settings.hasBrainAccess : true}
             defaultProxyUrl={settings?.effectiveProxyUrl ?? settings?.defaultProxyUrl ?? ''}
             historyOpen={historyOpen}

@@ -11,6 +11,7 @@ import type {
   ToolUsage,
   TossEvent,
   TranscriptEntry,
+  VoiceSfxKind,
 } from '../shared/types';
 
 function listen<T>(channel: string, callback: (payload: T) => void): () => void {
@@ -45,6 +46,7 @@ const capriApi: CapriAPI = {
   searchChats: query => ipcRenderer.invoke('capri:search-chats', query),
   transcribe: audio => ipcRenderer.invoke('capri:transcribe', audio),
   speak: text => ipcRenderer.invoke('capri:speak', text),
+  getVoiceSfx: (kind: VoiceSfxKind) => ipcRenderer.invoke('capri:voice-sfx', kind),
   stopSpeech: () => ipcRenderer.send('capri:stop-speech'),
   onTextDelta: callback => listen<{ turnId: number; text: string }>('capri:text-delta', callback),
   onAudioStart: callback =>
@@ -57,6 +59,7 @@ const capriApi: CapriAPI = {
   onConfirmRequest: callback => listen<ConfirmationRequest>('capri:confirm-request', callback),
   onConfirmResolved: callback => listen<{ id: string }>('capri:confirm-resolved', callback),
   onProactive: callback => listen<ProactiveEvent>('capri:proactive', callback),
+  onScreenCapture: callback => listen<{ label: string }>('capri:screen-capture', callback),
   triggerProactiveTest: () => ipcRenderer.invoke('capri:proactive-test'),
 };
 
@@ -121,6 +124,10 @@ const capriSettingsApi: CapriSettingsAPI = {
   setSoftwarePaths: paths => ipcRenderer.invoke('capri-settings:set-software-paths', paths),
   setSpeechEnabled: enabled => ipcRenderer.invoke('settings:set-speech-enabled', enabled),
   setUiSoundsEnabled: enabled => ipcRenderer.invoke('settings:set-ui-sounds-enabled', enabled),
+  setShellCommandEnabled: enabled =>
+    ipcRenderer.invoke('settings:set-shell-command-enabled', enabled),
+  rescanInstalledApps: () => ipcRenderer.invoke('settings:rescan-installed-apps'),
+  getAppIndexStats: () => ipcRenderer.invoke('settings:get-app-index-stats'),
   setProactive: proactive => ipcRenderer.invoke('settings:set-proactive', proactive),
   setTimeZone: timeZone => ipcRenderer.invoke('settings:set-time-zone', timeZone),
 };

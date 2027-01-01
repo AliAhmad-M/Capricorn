@@ -20,11 +20,12 @@ interface ChatPanelProps {
   streamingText: string | null;
   toolActivities: ToolActivityItem[];
   confirmations: ConfirmationRequest[];
+  screenNotice?: string | null;
   hasBrainAccess: boolean;
   defaultProxyUrl: string;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
-  onSend: (query: string) => Promise<void>;
+  onSend: (query: string, options?: { attachScreen?: boolean }) => Promise<void>;
   onCancel: () => void;
   onRespondConfirmation: (id: string, decision: ConfirmationDecision) => void;
   onNewChat: () => Promise<void>;
@@ -48,6 +49,7 @@ export function ChatPanel({
   streamingText,
   toolActivities,
   confirmations,
+  screenNotice = null,
   hasBrainAccess,
   defaultProxyUrl,
   historyOpen,
@@ -79,6 +81,7 @@ export function ChatPanel({
   const [onboardingError, setOnboardingError] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [attachScreen, setAttachScreen] = useState(false);
 
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -191,11 +194,13 @@ export function ChatPanel({
     if (busy) return;
     const query = inputValue.trim();
     if (!query) return;
+    const shouldAttachScreen = attachScreen;
     promptHistoryRef.current = [query, ...promptHistoryRef.current.slice(0, 29)];
     historyCursorRef.current = -1;
     longDraftFiredRef.current = false;
     setInputValue('');
-    void onSend(query);
+    setAttachScreen(false);
+    void onSend(query, shouldAttachScreen ? { attachScreen: true } : undefined);
   };
 
   const handleSubmit = (event: Event) => {
@@ -527,6 +532,24 @@ export function ChatPanel({
             )}
           </div>
 
+          {(Boolean(screenNotice) || attachScreen) && !historyOpen && (
+            <div class="screen-capture-pill" role="status" aria-live="polite">
+              <span class="screen-capture-dot" />
+              <span>{screenNotice ?? 'Screen attached'}</span>
+              {attachScreen && !screenNotice && (
+                <button
+                  type="button"
+                  class="screen-capture-clear"
+                  aria-label="Remove screen attachment"
+                  title="Remove"
+                  onClick={() => setAttachScreen(false)}
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+          )}
+
           <form
             id="form"
             class={`composer${dragOver ? ' is-drag-over' : ''}`}
@@ -543,29 +566,47 @@ export function ChatPanel({
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
           >
-            <textarea
-              ref={inputRef}
-              id="input"
-              class="composer-textarea"
-              rows={1}
-              placeholder={busy ? 'Press Esc or Stop to cancel...' : placeholder}
-              aria-label="Request"
-              value={inputValue}
-              disabled={busy}
+            <div
+              class={`composer-input-wrap${attachScreen ? ' has-screen' : ''}`}
               hidden={recording}
-              onInput={e => {
-                const next = (e.target as HTMLTextAreaElement).value;
-                setInputValue(next);
-                historyCursorRef.current = -1;
-                if (next.trim().length === 0) {
-                  longDraftFiredRef.current = false;
-                } else if (!longDraftFiredRef.current && next.trim().length >= 65) {
-                  longDraftFiredRef.current = true;
-                  onLongDraft?.();
-                }
-              }}
-              onKeyDown={handleKeyDown}
-            />
+            >
+              <textarea
+                ref={inputRef}
+                id="input"
+                class="composer-textarea"
+                rows={1}
+                placeholder={busy ? 'Press Esc or Stop to cancel...' : placeholder}
+                aria-label="Request"
+                value={inputValue}
+                disabled={busy}
+                onInput={e => {
+                  const next = (e.target as HTMLTextAreaElement).value;
+                  setInputValue(next);
+                  historyCursorRef.current = -1;
+                  if (next.trim().length === 0) {
+                    longDraftFiredRef.current = false;
+                  } else if (!longDraftFiredRef.current && next.trim().length >= 65) {
+                    longDraftFiredRef.current = true;
+                    onLongDraft?.();
+                  }
+                }}
+                onKeyDown={handleKeyDown}
+              />
+              <button
+                class={`composer-screen${attachScreen ? ' active' : ''}`}
+                type="button"
+                aria-label={attachScreen ? 'Remove screen attachment' : 'Share screen with Capri'}
+                aria-pressed={attachScreen}
+                title={attachScreen ? 'Screen attached (click to remove)' : 'Look at my screen'}
+                disabled={busy}
+                onClick={() => setAttachScreen(prev => !prev)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8M12 17v4" />
+                </svg>
+              </button>
+            </div>
             <canvas
               ref={meterRef}
               id="voice-meter"

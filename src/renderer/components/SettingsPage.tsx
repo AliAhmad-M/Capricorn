@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { DEFAULT_SUMMON_MINI_SHORTCUT, DEFAULT_TOGGLE_SHORTCUT } from '../../shared/constants';
 import type {
+  AppIndexStats,
   InviteQuotaStatus,
   ProactiveFrequency,
   ProactiveSource,
@@ -143,6 +144,20 @@ export function SettingsPage({
     text: string;
     kind: 'ok' | 'error';
   } | null>(null);
+  const [shellCmdErr, setShellCmdErr] = useState('');
+  const [appIndexStats, setAppIndexStats] = useState<AppIndexStats | null>(null);
+  const [rescanningApps, setRescanningApps] = useState(false);
+  const [appRescanFeedback, setAppRescanFeedback] = useState<{
+    text: string;
+    kind: 'ok' | 'error';
+  } | null>(null);
+
+  useEffect(() => {
+    void window.capriSettings
+      ?.getAppIndexStats()
+      .then(stats => setAppIndexStats(stats))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     setUserName(settings?.userName ?? '');
@@ -260,6 +275,37 @@ export function SettingsPage({
       onSettingsUpdated({ ...settings, uiSoundsEnabled: result.uiSoundsEnabled });
     } catch (error) {
       setUiSoundsErr((error as Error).message || "Couldn't save setting");
+    }
+  };
+
+  const toggleShellCommandEnabled = async (checked: boolean) => {
+    setShellCmdErr('');
+    try {
+      const result = await api.setShellCommandEnabled(checked);
+      onSettingsUpdated({ ...settings, shellCommandEnabled: result.shellCommandEnabled });
+    } catch (error) {
+      setShellCmdErr((error as Error).message || "Couldn't save setting");
+    }
+  };
+
+  const handleRescanApps = async () => {
+    if (rescanningApps) return;
+    setRescanningApps(true);
+    setAppRescanFeedback(null);
+    try {
+      const stats = await api.rescanInstalledApps();
+      setAppIndexStats(stats);
+      setAppRescanFeedback({
+        text: `Found ${stats.games} games & ${stats.software} apps`,
+        kind: 'ok',
+      });
+    } catch (error) {
+      setAppRescanFeedback({
+        text: (error as Error).message || 'Rescan failed',
+        kind: 'error',
+      });
+    } finally {
+      setRescanningApps(false);
     }
   };
 
@@ -1047,6 +1093,41 @@ export function SettingsPage({
 
               {activeTab === 'apps' && (
                 <>
+                  <div class="cfg-card">
+                    <div class="cfg-card-header">
+                      <div>
+                        <h3 class="cfg-card-title">Auto-Discovered Apps &amp; Games</h3>
+                        <p class="cfg-row-desc">
+                          Capri automatically scans Start Menu, Microsoft Store, Registry, Steam,
+                          and Epic Games. Custom folders and nicknames below still take priority.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="cfg-actions-row">
+                      <button
+                        class="cfg-btn cfg-btn--primary"
+                        type="button"
+                        disabled={rescanningApps}
+                        onClick={() => void handleRescanApps()}
+                      >
+                        {rescanningApps ? 'Scanning...' : 'Rescan installed apps'}
+                      </button>
+                      {appRescanFeedback ? (
+                        <span
+                          class={`cfg-inline-msg cfg-inline-msg--${appRescanFeedback.kind}`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {appRescanFeedback.text}
+                        </span>
+                      ) : appIndexStats && appIndexStats.total > 0 ? (
+                        <span class="cfg-inline-msg">
+                          Cached: {appIndexStats.games} games, {appIndexStats.software} apps
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
                   <DirectoryPathsSection
                     title="Game Libraries"
                     description="Folders or standalone .exe files Capri can scan and launch when you ask to play a game."
@@ -1098,55 +1179,69 @@ export function SettingsPage({
               )}
 
               {activeTab === 'files' && (
-                <div class="cfg-card">
-                  <div class="cfg-card-header">
-                    <div>
-                      <h3 class="cfg-card-title">Default Working Folder</h3>
-                      <p class="cfg-row-desc">
-                        Starting directory for Capri&apos;s file browsing and search tools.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div class="cfg-path-row">
-                    <div class="cfg-path-main">
-                      <div class="cfg-path-title-row">
-                        <span class="cfg-kind-tag">ROOT</span>
-                        <strong class="cfg-path-name">{activeStartDirName}</strong>
+                <>
+                  <div class="cfg-card">
+                    <div class="cfg-card-header">
+                      <div>
+                        <h3 class="cfg-card-title">Default Working Folder</h3>
+                        <p class="cfg-row-desc">
+                          Starting directory for Capri&apos;s file browsing and search tools.
+                        </p>
                       </div>
-                      <span class="cfg-path-sub" title={activeStartDir}>
-                        {activeStartDir || 'Your Windows user folder'}
-                      </span>
+                    </div>
+
+                    <div class="cfg-path-row">
+                      <div class="cfg-path-main">
+                        <div class="cfg-path-title-row">
+                          <span class="cfg-kind-tag">ROOT</span>
+                          <strong class="cfg-path-name">{activeStartDirName}</strong>
+                        </div>
+                        <span class="cfg-path-sub" title={activeStartDir}>
+                          {activeStartDir || 'Your Windows user folder'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="cfg-actions-row">
+                      <button
+                        class="cfg-btn cfg-btn--primary"
+                        type="button"
+                        onClick={() => void chooseStartDirectory()}
+                      >
+                        Choose folder
+                      </button>
+                      <button
+                        class="cfg-btn cfg-btn--ghost"
+                        type="button"
+                        disabled={!settings.startDirectory}
+                        onClick={() => void resetStartDirectory()}
+                      >
+                        Reset
+                      </button>
+                      {startDirFeedback && (
+                        <span
+                          class={`cfg-inline-msg cfg-inline-msg--${startDirFeedback.kind}`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {startDirFeedback.text}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div class="cfg-actions-row">
-                    <button
-                      class="cfg-btn cfg-btn--primary"
-                      type="button"
-                      onClick={() => void chooseStartDirectory()}
-                    >
-                      Choose folder
-                    </button>
-                    <button
-                      class="cfg-btn cfg-btn--ghost"
-                      type="button"
-                      disabled={!settings.startDirectory}
-                      onClick={() => void resetStartDirectory()}
-                    >
-                      Reset
-                    </button>
-                    {startDirFeedback && (
-                      <span
-                        class={`cfg-inline-msg cfg-inline-msg--${startDirFeedback.kind}`}
-                        role="status"
-                        aria-live="polite"
-                      >
-                        {startDirFeedback.text}
-                      </span>
-                    )}
+                  <div class="cfg-card">
+                    <h3 class="cfg-card-title">Shell Commands (Opt-In)</h3>
+                    <ToggleSwitch
+                      id="shell-command-enabled"
+                      label="Allow PowerShell command execution"
+                      description="Off by default. When enabled, Capri can propose PowerShell commands, and every command still asks for your explicit inline approval first."
+                      checked={settings.shellCommandEnabled === true}
+                      status={shellCmdErr}
+                      onChange={checked => void toggleShellCommandEnabled(checked)}
+                    />
                   </div>
-                </div>
+                </>
               )}
             </div>
           </section>

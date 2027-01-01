@@ -99,6 +99,7 @@ export interface AppSettings {
   proactiveEnabled: boolean;
   proactiveFrequency: ProactiveFrequency;
   proactiveSource: ProactiveSource;
+  shellCommandEnabled: boolean;
   groqModel?: string;
   fishModel?: string;
 }
@@ -257,6 +258,8 @@ export interface TossEvent {
 export type InteractionKind =
   'poke' | 'poke_hard' | 'headpat' | 'drag' | 'shake' | 'toss' | 'corner' | 'konami';
 
+export type VoiceSfxKind = 'poke' | 'poke_hard' | 'pat' | 'toss' | 'bounce' | 'dizzy' | 'konami';
+
 export interface ExecutableEntry {
   name: string;
   nickname: string;
@@ -266,11 +269,18 @@ export interface ExecutableEntry {
   relativeFolder: string;
 }
 
+export interface AppIndexStats {
+  total: number;
+  games: number;
+  software: number;
+  updatedAt: number;
+}
+
 export interface CapriAPI {
   warmup: () => Promise<boolean>;
   ask: (
     query: string,
-    options?: { speak?: boolean }
+    options?: { speak?: boolean; attachScreen?: boolean }
   ) => Promise<{ text: string; turnId: number; cancelled?: boolean }>;
   cancel: () => void;
   respondConfirmation: (id: string, decision: ConfirmationDecision) => void;
@@ -296,6 +306,7 @@ export interface CapriAPI {
     mimeType: string;
   }) => Promise<{ text: string; error?: string }>;
   speak: (text: string) => Promise<Uint8Array>;
+  getVoiceSfx: (kind: VoiceSfxKind) => Promise<{ clipKey: string; audio: Uint8Array } | null>;
   stopSpeech: () => void;
   onTextDelta: (callback: (payload: { turnId: number; text: string }) => void) => () => void;
   onAudioStart: (callback: (payload: { turnId: number; sampleRate: number }) => void) => () => void;
@@ -305,6 +316,7 @@ export interface CapriAPI {
   onConfirmRequest: (callback: (request: ConfirmationRequest) => void) => () => void;
   onConfirmResolved: (callback: (payload: { id: string }) => void) => () => void;
   onProactive: (callback: (event: ProactiveEvent) => void) => () => void;
+  onScreenCapture: (callback: (payload: { label: string }) => void) => () => void;
   triggerProactiveTest: () => Promise<{ ok: boolean; text?: string; error?: string }>;
 }
 
@@ -389,6 +401,9 @@ export interface CapriSettingsAPI {
   setSoftwarePaths: (paths: string[]) => Promise<string[]>;
   setSpeechEnabled: (enabled: boolean) => Promise<{ speechEnabled: boolean }>;
   setUiSoundsEnabled: (enabled: boolean) => Promise<{ uiSoundsEnabled: boolean }>;
+  setShellCommandEnabled: (enabled: boolean) => Promise<{ shellCommandEnabled: boolean }>;
+  rescanInstalledApps: () => Promise<AppIndexStats>;
+  getAppIndexStats: () => Promise<AppIndexStats>;
   setProactive: (options: {
     proactiveEnabled?: boolean;
     proactiveFrequency?: ProactiveFrequency;

@@ -1,7 +1,11 @@
 import Groq from 'groq-sdk';
 import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions.js';
 
-import { DEFAULT_TEXT_MODELS, TTS_SAMPLE_RATE } from '../../shared/constants';
+import {
+  DEFAULT_TEXT_MODELS,
+  DEFAULT_VISION_MODELS,
+  TTS_SAMPLE_RATE,
+} from '../../shared/constants';
 import type {
   AppSettings,
   AskResult,
@@ -16,7 +20,7 @@ import { getInteractionMemoryStore } from '../memory/interactions';
 import { resolveProxyAccess } from '../settings/proxy';
 import { normalizeModelList } from '../settings/store';
 import { defaultToolRegistry } from '../tools/registry';
-import type { ToolConfirmFn } from '../tools/types';
+import type { ToolConfirmFn, VisionAttachment } from '../tools/types';
 import { getFriendlyErrorMessage, isToolCallFailure, shouldFallbackToNextModel } from './errors';
 import {
   buildProactivePrompt,
@@ -141,9 +145,10 @@ export function trimHistory<T extends { role: string; tool_calls?: unknown }>(
 async function streamCompletion(
   settings: Partial<AppSettings>,
   model: string,
-  messages: ConversationMessage[],
+  messages: ChatCompletionMessageParam[],
   onText: (delta: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includeTools = true
 ): Promise<{ role: 'assistant'; content: string; tool_calls?: ToolCall[] }> {
   const cleaner = new StreamCleaner();
   const toolCalls: ToolCall[] = [];
@@ -162,8 +167,8 @@ async function streamCompletion(
     const stream = await getClient(settings).chat.completions.create(
       {
         model,
-        messages: messages as ChatCompletionMessageParam[],
-        tools: defaultToolRegistry.getDefinitions(),
+        messages,
+        ...(includeTools ? { tools: defaultToolRegistry.getDefinitions() } : {}),
         temperature: 0.75,
         max_completion_tokens: 1536,
         stream: true,
@@ -243,11 +248,13 @@ async function streamCompletion(
 
 async function createCompletion(
   settings: Partial<AppSettings>,
-  messages: ConversationMessage[],
+  messages: ChatCompletionMessageParam[],
   onText: (delta: string) => void = () => undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: { models?: string[]; includeTools?: boolean } = {}
 ): Promise<{ role: 'assistant'; content: string; tool_calls?: ToolCall[] }> {
-  const models = getTextModels(settings);
+  const models = options.models?.length ? options.models : getTextModels(settings);
+  const includeTools = options.includeTools !== false;
   let lastError: Error | null = null;
 
   for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
@@ -261,7 +268,7 @@ async function createCompletion(
       }
 
       try {
-        return await streamCompletion(settings, model, messages, onText, signal);
+        return await streamCompletion(settings, model, messages, onText, signal, includeTools);
       } catch (error) {
         if (isAbortError(error) || signal?.aborted) {
           throw error;
@@ -328,6 +335,8 @@ async function persistChatTurn(
 export interface AskOptions {
   signal?: AbortSignal;
   confirm?: ToolConfirmFn;
+  visionAttachment?: VisionAttachment;
+  onVisionCapture?: (attachment: VisionAttachment) => void;
 }
 
 export async function generateProactiveLine(
@@ -400,7 +409,7 @@ export async function ask(
   onText: (delta: string) => void = () => undefined,
   options: AskOptions = {}
 ): Promise<AskResult> {
-  const { signal, confirm } = options;
+  const { signal, confirm, onVisionCapture } = options;
   const userTimestamp = new Date().toISOString();
   const interactionContext = getInteractionMemoryStore().formatPromptContext();
   const messages: ConversationMessage[] = [
@@ -408,6 +417,11 @@ export async function ask(
     ...trimHistory(conversation),
     { role: 'user', content: query },
   ];
+
+  let pendingVision: VisionAttachment | null = options.visionAttachment ?? null;
+  if (pendingVision) {
+    onVisionCapture?.(pendingVision);
+  }
 
   let round = 0;
 
@@ -420,7 +434,41 @@ export async function ask(
       };
     }
 
-    const msg = await createCompletion(settings, messages, onText, signal);
+    let requestMessages: ChatCompletionMessageParam[] = messages as ChatCompletionMessageParam[];
+    let completionOptions: { models?: string[]; includeTools?: boolean } = {};
+
+    if (pendingVision) {
+      const attachment = pendingVision;
+      pendingVision = null;
+      requestMessages = [
+        ...requestMessages,
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `Here is the captured image (${attachment.label}). Use it to answer: ${query}`,
+            },
+            {
+              type: 'image_url',
+              image_url: { url: attachment.dataUrl },
+            },
+          ],
+        },
+      ];
+      completionOptions = {
+        models: [...DEFAULT_VISION_MODELS, ...getTextModels(settings)],
+        includeTools: false,
+      };
+    }
+
+    const msg = await createCompletion(
+      settings,
+      requestMessages,
+      onText,
+      signal,
+      completionOptions
+    );
 
     msg.content = stripReasoning(msg.content.replace(/\s*[—–]\s*/g, ', '));
     messages.push(msg);
@@ -456,6 +504,10 @@ export async function ask(
         result = await defaultToolRegistry.executeCall(call, settings, {
           ...(signal ? { signal } : {}),
           ...(confirm ? { confirm } : {}),
+          onVisionCapture: attachment => {
+            pendingVision = attachment;
+            onVisionCapture?.(attachment);
+          },
         });
       } finally {
         onToolUsage({ ...activity, active: false, ok: result.ok });

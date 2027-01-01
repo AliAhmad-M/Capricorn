@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import type { CapriState } from '../../shared/types';
 import { playUiSfx } from '../audio/uiSfx';
+import { playVoiceSfx, stopVoiceSfx } from '../audio/voiceSfx';
 
 const ASSET_DIR = '../../assets';
 const SPRITE_FILES: Record<CapriState | 'blink' | 'drag', string> = {
@@ -234,14 +235,22 @@ export function Portrait({
   const stateRef = useRef(state);
   const draggingRef = useRef(dragging);
   const drowsyRef = useRef(drowsy);
+  const speechEnabledRef = useRef(speechEnabled);
   const uiSoundsRef = useRef(uiSoundsEnabled);
   const onMoodPulseRef = useRef(onMoodPulse);
 
   stateRef.current = state;
   draggingRef.current = dragging;
   drowsyRef.current = drowsy;
+  speechEnabledRef.current = speechEnabled;
   uiSoundsRef.current = uiSoundsEnabled;
   onMoodPulseRef.current = onMoodPulse;
+
+  useEffect(() => {
+    if (!speechEnabled || state === 'respond') {
+      stopVoiceSfx();
+    }
+  }, [speechEnabled, state]);
 
   const pickNonRepeating = (lines: string[]): string => {
     if (lines.length <= 1) return lines[0] ?? '';
@@ -381,6 +390,7 @@ export function Portrait({
         if (stateRef.current === 'idle') {
           setMiniOverdrive(false);
           setDragSpeech(pickNonRepeating(TOSS_LAUNCH_LINES));
+          playVoiceSfx('toss', speechEnabledRef.current);
         }
         return;
       }
@@ -400,6 +410,7 @@ export function Portrait({
         if (stateRef.current === 'idle') {
           const pool = event.bounces >= 3 ? TOSS_PINBALL_LINES : TOSS_BOUNCE_LINES;
           setDragSpeech(pickNonRepeating(pool));
+          playVoiceSfx('bounce', speechEnabledRef.current);
         }
         return;
       }
@@ -704,6 +715,9 @@ export function Portrait({
               setGlitchTick(t => t + 1);
               setDragSpeech(pickNonRepeating(DIZZY_LINES));
               playUiSfx('dizzy', uiSoundsRef.current);
+              if (stateRef.current === 'idle') {
+                playVoiceSfx('dizzy', speechEnabledRef.current);
+              }
               if (dizzyTimerRef.current) clearTimeout(dizzyTimerRef.current);
               dizzyTimerRef.current = setTimeout(() => {
                 setDizzy(false);
@@ -857,6 +871,9 @@ export function Portrait({
     pokeAnimTimerRef.current = setTimeout(() => setPokeAnim('none'), 520);
 
     playUiSfx('pat', uiSoundsRef.current);
+    if (stateRef.current === 'idle') {
+      playVoiceSfx('pat', speechEnabledRef.current);
+    }
     window.capriWindow?.recordInteraction('headpat');
     onMoodPulseRef.current?.('happy', 180_000);
     showFullBubble(pickNonRepeating(PAT_LINES), {
@@ -888,6 +905,9 @@ export function Portrait({
     pokeAnimTimerRef.current = setTimeout(() => setPokeAnim('none'), isRapid ? 420 : 320);
 
     playUiSfx(isRapid ? 'poke_hard' : 'poke', uiSoundsRef.current);
+    if (stateRef.current === 'idle') {
+      playVoiceSfx(isRapid ? 'poke_hard' : 'poke', speechEnabledRef.current);
+    }
 
     if (stateRef.current !== 'idle') {
       showFullBubble(pickNonRepeating(POKE_LINES_BUSY), { tone: 'normal' });

@@ -22,11 +22,14 @@ import type {
   ToolUsage,
   TranscriptEntry,
 } from '../../shared/types';
+import { getVoiceSfxStore, isVoiceSfxKind } from '../audio/voiceSfxStore';
 import * as brain from '../brain';
 import { getChatHistoryStore } from '../history/store';
 import { applyLoginItemSetting } from '../lifecycle/autostart';
 import { normalizeAccelerator } from '../lifecycle/shortcuts';
 import { getInteractionMemoryStore, isInteractionKind } from '../memory/interactions';
+import { getAppIndexer } from '../os/appIndexer';
+import type { ScheduleAlertPayload } from '../scheduler/engine';
 import { checkInviteStatus, normalizeProxyUrl, resolveEffectiveProxyUrl } from '../settings/proxy';
 import { buildSecretStatus } from '../settings/secrets';
 import {
@@ -39,6 +42,8 @@ import {
   normalizeUserName,
   validateModelList,
 } from '../settings/store';
+import { captureDesktopSnapshot } from '../tools/screen';
+import type { VisionAttachment } from '../tools/types';
 import { createConfirmationBroker } from '../tools/confirmations';
 import type { WindowManager } from '../windows/windowManager';
 
@@ -68,6 +73,7 @@ export interface IpcController {
     trigger: ProactiveTrigger;
     source: 'llm' | 'local';
   }) => Promise<void>;
+  deliverScheduledAlert: (payload: ScheduleAlertPayload) => Promise<void>;
 }
 
 export function registerIpcHandlers(
@@ -138,11 +144,15 @@ export function registerIpcHandlers(
     settings: AppSettings,
     onToolUsage: (toolUsage: ToolUsage) => void,
     onText: (delta: string) => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    visionAttachment?: VisionAttachment,
+    onVisionCapture?: (attachment: VisionAttachment) => void
   ): Promise<Awaited<ReturnType<typeof brain.ask>>> {
     const result = await brain.ask(text, [...history], settings, onToolUsage, onText, {
       signal,
       confirm: params => confirmations.request(params, signal),
+      ...(visionAttachment ? { visionAttachment } : {}),
+      ...(onVisionCapture ? { onVisionCapture } : {}),
     });
     if (Array.isArray(result.messages) && !result.cancelled) {
       history = result.messages;
@@ -155,17 +165,35 @@ export function registerIpcHandlers(
     settings: AppSettings,
     onToolUsage: (toolUsage: ToolUsage) => void,
     onText: (delta: string) => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    visionAttachment?: VisionAttachment,
+    onVisionCapture?: (attachment: VisionAttachment) => void
   ): Promise<Awaited<ReturnType<typeof brain.ask>>> {
     try {
-      return await runBrain(text, settings, onToolUsage, onText, signal);
+      return await runBrain(
+        text,
+        settings,
+        onToolUsage,
+        onText,
+        signal,
+        visionAttachment,
+        onVisionCapture
+      );
     } catch (error) {
       if (brain.isAbortError(error) || signal.aborted) {
         return { text: '', messages: [...history], cancelled: true };
       }
       if (!/No user query/i.test((error as Error).message)) throw error;
       history = [];
-      return await runBrain(text, settings, onToolUsage, onText, signal);
+      return await runBrain(
+        text,
+        settings,
+        onToolUsage,
+        onText,
+        signal,
+        visionAttachment,
+        onVisionCapture
+      );
     }
   }
 
@@ -272,6 +300,28 @@ export function registerIpcHandlers(
     await settingsStore.update({ uiSoundsEnabled: enabled });
     windows.broadcast('capri:ui-sounds-enabled', enabled);
     return { uiSoundsEnabled: enabled };
+  });
+
+  ipcMain.handle('settings:set-shell-command-enabled', async (_event, enabled: unknown) => {
+    if (typeof enabled !== 'boolean') {
+      throw new Error('Shell command execution must be turned on or off.');
+    }
+
+    await settingsStore.update({ shellCommandEnabled: enabled });
+    return { shellCommandEnabled: enabled };
+  });
+
+  ipcMain.handle('settings:rescan-installed-apps', async () => {
+    await getAppIndexer().rescan();
+    return getAppIndexer().getStats();
+  });
+
+  ipcMain.handle('settings:get-app-index-stats', async () => {
+    const indexer = getAppIndexer();
+    if (indexer.getStats().total === 0) {
+      await indexer.loadCache();
+    }
+    return indexer.getStats();
   });
 
   ipcMain.handle('settings:set-proactive', async (_event, raw: unknown) => {
@@ -691,6 +741,12 @@ export function registerIpcHandlers(
     }
   });
 
+  ipcMain.handle('capri:voice-sfx', async (_event, kind: unknown) => {
+    if (!isVoiceSfxKind(kind)) return null;
+    if (activeSpeech !== null) return null;
+    return getVoiceSfxStore().getClip(kind, settingsStore.get());
+  });
+
   ipcMain.on('capri:stop-speech', stopSpeech);
   ipcMain.on('capri:cancel', cancelActiveTurn);
 
@@ -890,130 +946,157 @@ export function registerIpcHandlers(
     return getChatHistoryStore().search(query.trim(), { limit: 20, reload: true });
   });
 
-  ipcMain.handle('capri:ask', async (event, query: unknown, askOptions?: { speak?: boolean }) => {
-    // Barge-in: cancel any in-flight generation or speech from a previous turn
-    cancelActiveTurn();
-    options.onUserActivity?.();
+  ipcMain.handle(
+    'capri:ask',
+    async (event, query: unknown, askOptions?: { speak?: boolean; attachScreen?: boolean }) => {
+      // Barge-in: cancel any in-flight generation or speech from a previous turn
+      cancelActiveTurn();
+      options.onUserActivity?.();
 
-    const textQuery = typeof query === 'string' ? query : '';
-    const settings = settingsStore.get();
-    const sender = event.sender;
-    const turnId = ++turnCounter;
-    const speak = askOptions?.speak === true && settings.speechEnabled;
+      const textQuery = typeof query === 'string' ? query : '';
+      const settings = settingsStore.get();
+      const sender = event.sender;
+      const turnId = ++turnCounter;
+      const speak = askOptions?.speak === true && settings.speechEnabled;
+      const attachScreen = askOptions?.attachScreen === true;
 
-    const controller = new AbortController();
-    activeTurnController = controller;
+      const controller = new AbortController();
+      activeTurnController = controller;
 
-    transcript.push({ who: 'you', text: textQuery });
-    windows.broadcast('capri:sync', transcript, sender);
+      transcript.push({ who: 'you', text: textQuery });
+      windows.broadcast('capri:sync', transcript, sender);
 
-    let speech: brain.TtsStreamSession | null = null;
-    let speechTried = false;
+      let speech: brain.TtsStreamSession | null = null;
+      let speechTried = false;
 
-    const startSpeech = () => {
-      if (controller.signal.aborted || speechTried || !speak || !settingsStore.get().speechEnabled)
-        return;
-      speechTried = true;
+      const startSpeech = () => {
+        if (
+          controller.signal.aborted ||
+          speechTried ||
+          !speak ||
+          !settingsStore.get().speechEnabled
+        )
+          return;
+        speechTried = true;
 
+        try {
+          const session = brain.textToSpeechStream(settingsStore.get(), {
+            onAudio: chunk => sendTo(sender, 'capri:audio-chunk', { turnId, chunk }),
+            onError: error => {
+              console.error('Fish Audio stream failed:', error.message);
+              sendTo(sender, 'capri:audio-error', {
+                turnId,
+                error: brain.getFriendlyErrorMessage(error),
+              });
+            },
+          });
+
+          speech = session;
+          activeSpeech = session;
+          sendTo(sender, 'capri:audio-start', { turnId, sampleRate: brain.TTS_SAMPLE_RATE });
+
+          void session.done.then(() => {
+            if (activeSpeech === session) activeSpeech = null;
+            sendTo(sender, 'capri:audio-end', { turnId });
+          });
+        } catch (error) {
+          console.error('Could not start speech:', (error as Error).message);
+          sendTo(sender, 'capri:audio-error', {
+            turnId,
+            error: brain.getFriendlyErrorMessage(error),
+          });
+        }
+      };
+
+      let streamed = '';
+      let speechPending = '';
+      const flushSpeechChunk = (rawChunk: string) => {
+        const speakable = brain.cleanTextForSpeech(rawChunk);
+        if (speakable.trim()) {
+          startSpeech();
+          if (speech && activeSpeech === speech) {
+            speech.push(speakable);
+          }
+        }
+      };
+
+      const onText = (delta: string) => {
+        if (controller.signal.aborted) return;
+        streamed += delta;
+        windows.broadcast('capri:text-delta', { turnId, text: streamed });
+        // Buffer the trailing incomplete token so split ASCII emoticons (e.g. ":" + "D") clean cleanly
+        speechPending += delta;
+        const splitIdx = speechPending.search(/\s[^\s]*$/);
+        if (splitIdx !== -1) {
+          const ready = speechPending.slice(0, splitIdx + 1);
+          speechPending = speechPending.slice(splitIdx + 1);
+          flushSpeechChunk(ready);
+        }
+      };
+
+      let reply = '';
+      let cancelled = false;
       try {
-        const session = brain.textToSpeechStream(settingsStore.get(), {
-          onAudio: chunk => sendTo(sender, 'capri:audio-chunk', { turnId, chunk }),
-          onError: error => {
-            console.error('Fish Audio stream failed:', error.message);
-            sendTo(sender, 'capri:audio-error', {
-              turnId,
-              error: brain.getFriendlyErrorMessage(error),
-            });
-          },
-        });
-
-        speech = session;
-        activeSpeech = session;
-        sendTo(sender, 'capri:audio-start', { turnId, sampleRate: brain.TTS_SAMPLE_RATE });
-
-        void session.done.then(() => {
-          if (activeSpeech === session) activeSpeech = null;
-          sendTo(sender, 'capri:audio-end', { turnId });
-        });
+        const onToolUsage = (toolUsage: ToolUsage) =>
+          windows.broadcast('capri:tool-usage', toolUsage);
+        const onVisionCapture = (attachment: VisionAttachment) =>
+          windows.broadcast('capri:screen-capture', { label: attachment.label });
+        let initialVision: VisionAttachment | undefined;
+        if (attachScreen) {
+          try {
+            initialVision = await captureDesktopSnapshot({ target: 'screen' });
+          } catch (captureError) {
+            console.error('[capri:vision] screen capture failed:', captureError);
+          }
+        }
+        const result = await askBrain(
+          textQuery,
+          settings,
+          onToolUsage,
+          onText,
+          controller.signal,
+          initialVision,
+          onVisionCapture
+        );
+        cancelled = result.cancelled === true || controller.signal.aborted;
+        reply = result.text ?? '';
       } catch (error) {
-        console.error('Could not start speech:', (error as Error).message);
-        sendTo(sender, 'capri:audio-error', {
-          turnId,
-          error: brain.getFriendlyErrorMessage(error),
-        });
-      }
-    };
-
-    let streamed = '';
-    let speechPending = '';
-    const flushSpeechChunk = (rawChunk: string) => {
-      const speakable = brain.cleanTextForSpeech(rawChunk);
-      if (speakable.trim()) {
-        startSpeech();
-        if (speech && activeSpeech === speech) {
-          speech.push(speakable);
+        if (brain.isAbortError(error) || controller.signal.aborted) {
+          cancelled = true;
+        } else {
+          console.error('Assistant request failed:', error);
+          reply = brain.getFriendlyErrorMessage(error);
+        }
+      } finally {
+        if (activeTurnController === controller) {
+          activeTurnController = null;
         }
       }
-    };
 
-    const onText = (delta: string) => {
-      if (controller.signal.aborted) return;
-      streamed += delta;
-      windows.broadcast('capri:text-delta', { turnId, text: streamed });
-      // Buffer the trailing incomplete token so split ASCII emoticons (e.g. ":" + "D") clean cleanly
-      speechPending += delta;
-      const splitIdx = speechPending.search(/\s[^\s]*$/);
-      if (splitIdx !== -1) {
-        const ready = speechPending.slice(0, splitIdx + 1);
-        speechPending = speechPending.slice(splitIdx + 1);
-        flushSpeechChunk(ready);
+      if (cancelled) {
+        stopSpeech();
+        const partial = streamed.trim();
+        if (partial) {
+          transcript.push({ who: 'capri', text: partial });
+        }
+        windows.broadcast('capri:sync', transcript, sender);
+        return { text: partial, turnId, cancelled: true };
       }
-    };
 
-    let reply = '';
-    let cancelled = false;
-    try {
-      const onToolUsage = (toolUsage: ToolUsage) =>
-        windows.broadcast('capri:tool-usage', toolUsage);
-      const result = await askBrain(textQuery, settings, onToolUsage, onText, controller.signal);
-      cancelled = result.cancelled === true || controller.signal.aborted;
-      reply = result.text ?? '';
-    } catch (error) {
-      if (brain.isAbortError(error) || controller.signal.aborted) {
-        cancelled = true;
-      } else {
-        console.error('Assistant request failed:', error);
-        reply = brain.getFriendlyErrorMessage(error);
+      if (speechPending) {
+        flushSpeechChunk(speechPending);
+        speechPending = '';
       }
-    } finally {
-      if (activeTurnController === controller) {
-        activeTurnController = null;
-      }
-    }
 
-    if (cancelled) {
-      stopSpeech();
-      const partial = streamed.trim();
-      if (partial) {
-        transcript.push({ who: 'capri', text: partial });
+      if (speech && activeSpeech === speech) {
+        (speech as brain.TtsStreamSession).end();
       }
+
+      transcript.push({ who: 'capri', text: reply });
       windows.broadcast('capri:sync', transcript, sender);
-      return { text: partial, turnId, cancelled: true };
+      return { text: reply, turnId };
     }
-
-    if (speechPending) {
-      flushSpeechChunk(speechPending);
-      speechPending = '';
-    }
-
-    if (speech && activeSpeech === speech) {
-      (speech as brain.TtsStreamSession).end();
-    }
-
-    transcript.push({ who: 'capri', text: reply });
-    windows.broadcast('capri:sync', transcript, sender);
-    return { text: reply, turnId };
-  });
+  );
 
   // --- Window IPC ---
 
@@ -1106,10 +1189,68 @@ export function registerIpcHandlers(
     }
   }
 
+  async function deliverScheduledAlert(payload: ScheduleAlertPayload): Promise<void> {
+    const clean = payload.spokenText.trim() || payload.body.trim();
+    if (!clean) return;
+
+    const turnId = ++turnCounter;
+    history.push({ role: 'assistant', content: clean });
+    transcript.push({ who: 'capri', text: clean });
+
+    try {
+      await getChatHistoryStore().append('assistant', clean);
+    } catch (error) {
+      console.error('[capri:scheduler] failed to persist scheduled alert:', error);
+    }
+
+    windows.broadcast('capri:sync', transcript);
+
+    const event: ProactiveEvent = {
+      turnId,
+      text: clean,
+      trigger: 'random_banter',
+      source: 'local',
+      showBubble: true,
+    };
+    windows.broadcast('capri:proactive', event);
+
+    const currentSettings = settingsStore.get();
+    const audioTarget = windows.getPrimaryAudioTarget();
+    const speakable = brain.cleanTextForSpeech(clean);
+
+    if (
+      currentSettings.speechEnabled &&
+      audioTarget &&
+      speakable.trim() &&
+      activeTurnController === null
+    ) {
+      stopSpeech();
+      try {
+        const session = brain.textToSpeechStream(currentSettings, {
+          onAudio: chunk => sendTo(audioTarget, 'capri:audio-chunk', { turnId, chunk }),
+          onError: error => {
+            console.error('Scheduled alert Fish Audio stream failed:', error.message);
+          },
+        });
+        activeSpeech = session;
+        sendTo(audioTarget, 'capri:audio-start', { turnId, sampleRate: brain.TTS_SAMPLE_RATE });
+        session.push(speakable);
+        session.end();
+        void session.done.then(() => {
+          if (activeSpeech === session) activeSpeech = null;
+          sendTo(audioTarget, 'capri:audio-end', { turnId });
+        });
+      } catch (error) {
+        console.error('Could not start scheduled alert speech:', (error as Error).message);
+      }
+    }
+  }
+
   return {
     getTranscript: () => [...transcript],
     getHistory: () => [...history],
     isBusyOrConfirming: () => activeTurnController !== null || confirmations.hasPending(),
     deliverProactiveMessage,
+    deliverScheduledAlert,
   };
 }

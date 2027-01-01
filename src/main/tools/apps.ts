@@ -5,6 +5,12 @@ import * as path from 'path';
 
 import type { ExecutableEntry } from '../../shared/types';
 import { createSubstringMatcher } from '../history/stringMatch';
+import {
+  getAppIndexer,
+  launchDiscoveredApp,
+  normalizeAppKey,
+  type DiscoveredApp,
+} from '../os/appIndexer';
 import type { ToolSpec } from './types';
 
 const MAX_SCAN_DEPTH = 15;
@@ -206,28 +212,52 @@ async function startExecutable(matches: ExecutableEntry[], requestedName: string
   return `Started ${selected.name} from ${selected.path}.`;
 }
 
+async function findDiscoveredMatches(
+  apps: DiscoveredApp[],
+  requestedName: string
+): Promise<DiscoveredApp[]> {
+  const search = normalizeAppKey(requestedName);
+  if (!search) return [];
+
+  const exact = apps.filter(app => normalizeAppKey(app.name) === search);
+  if (exact.length > 0) return exact;
+
+  const matchesSubstring = await createSubstringMatcher(search, { caseSensitive: true });
+  return apps.filter(app => matchesSubstring(normalizeAppKey(app.name)));
+}
+
 async function listGames(
   gamePaths: string[],
   gameExecutableNicknames: Record<string, string>
 ): Promise<string> {
-  const executables = await discoverExecutables(gamePaths, gameExecutableNicknames);
+  const [manual, discoveredAll] = await Promise.all([
+    discoverExecutables(gamePaths, gameExecutableNicknames),
+    getAppIndexer().ensureReady(),
+  ]);
+  const autoGames = discoveredAll.filter(app => app.category === 'game');
 
-  if (gamePaths.length === 0) {
-    return 'No game folders or executables configured. Add paths in Settings.';
+  if (manual.length === 0 && autoGames.length === 0) {
+    return 'No installed games found automatically or in configured game folders.';
   }
 
-  if (executables.length === 0) {
-    return 'No executable files found in the configured game paths.';
+  manual.sort((a, b) => a.name.localeCompare(b.name));
+  const lines: string[] = [];
+
+  if (manual.length > 0) {
+    lines.push(`Configured games (${manual.length}):`);
+    for (const [index, entry] of manual.entries()) {
+      lines.push(`${index + 1}. ${formatExecutableName(entry)} — ${entry.path}`);
+    }
   }
 
-  executables.sort((a, b) => a.name.localeCompare(b.name));
+  if (autoGames.length > 0) {
+    lines.push(`Auto-discovered games (${autoGames.length}):`);
+    for (const [index, app] of autoGames.slice(0, 60).entries()) {
+      lines.push(`${index + 1}. ${app.name} [${app.source}]`);
+    }
+  }
 
-  return [
-    `Found ${executables.length} executable files that may launch games:`,
-    ...executables.map(
-      (entry, index) => `${index + 1}. ${formatExecutableName(entry)} — ${entry.path}`
-    ),
-  ].join('\n');
+  return lines.join('\n');
 }
 
 async function launchGame(
@@ -239,43 +269,73 @@ async function launchGame(
     throw new Error('A game name is required.');
   }
 
-  if (gamePaths.length === 0) {
-    return 'No game folders or executables configured. Add paths in Settings.';
+  // Prefer explicit configured paths & nicknames first
+  if (gamePaths.length > 0) {
+    const executables = await discoverExecutables(gamePaths, gameExecutableNicknames);
+    const manualMatches = await findExecutables(executables, game, entry => ({
+      exact: entry.relativeFolder.split(path.sep),
+      partial: entry.relativeFolder,
+    }));
+    if (manualMatches.length > 0) {
+      return startExecutable(manualMatches, game);
+    }
   }
 
-  const executables = await discoverExecutables(gamePaths, gameExecutableNicknames);
-  const matches = await findExecutables(executables, game, entry => ({
-    exact: entry.relativeFolder.split(path.sep),
-    partial: entry.relativeFolder,
-  }));
-  return startExecutable(matches, game);
+  // Fall back to zero-config auto-discovered Steam / Epic games (and Start Menu if needed)
+  const discovered = await getAppIndexer().ensureReady();
+  const autoGames = discovered.filter(app => app.category === 'game');
+  let autoMatches = await findDiscoveredMatches(autoGames, game);
+  if (autoMatches.length === 0) {
+    autoMatches = await findDiscoveredMatches(discovered, game);
+  }
+
+  if (autoMatches.length === 0) {
+    return `No game matching "${game}" was found in Steam, Epic, Start Menu, or configured folders.`;
+  }
+  if (autoMatches.length > 1) {
+    return [
+      'Multiple games matched. Ask the user to choose one:',
+      ...autoMatches.slice(0, 15).map(app => `${app.name} (${app.source})`),
+    ].join('\n');
+  }
+
+  return launchDiscoveredApp(autoMatches[0]!);
 }
 
 async function listSoftware(
   softwarePaths: string[],
   softwareExecutableNicknames: Record<string, string>
 ): Promise<string> {
-  const executables = await discoverExecutables(softwarePaths, softwareExecutableNicknames);
+  const [manual, discoveredAll] = await Promise.all([
+    discoverExecutables(softwarePaths, softwareExecutableNicknames),
+    getAppIndexer().ensureReady(),
+  ]);
+  const autoApps = discoveredAll.filter(app => app.category === 'software');
 
-  if (softwarePaths.length === 0) {
-    return 'No software folders or executables configured. Add paths in Settings.';
+  if (manual.length === 0 && autoApps.length === 0) {
+    return 'No installed software found automatically or in configured folders.';
   }
 
-  if (executables.length === 0) {
-    return 'No executable files found in the configured software paths.';
-  }
+  manual.sort((a, b) => a.rootFolder.localeCompare(b.rootFolder) || a.name.localeCompare(b.name));
+  const lines: string[] = [];
 
-  executables.sort(
-    (a, b) => a.rootFolder.localeCompare(b.rootFolder) || a.name.localeCompare(b.name)
-  );
-
-  return [
-    `Found ${executables.length} executable files in configured software folders:`,
-    ...executables.map(
-      (entry, index) =>
+  if (manual.length > 0) {
+    lines.push(`Configured software (${manual.length}):`);
+    for (const [index, entry] of manual.entries()) {
+      lines.push(
         `${index + 1}. ${entry.rootFolder}: ${formatExecutableName(entry)} — ${entry.path}`
-    ),
-  ].join('\n');
+      );
+    }
+  }
+
+  if (autoApps.length > 0) {
+    lines.push(`Auto-discovered apps (${autoApps.length}, showing up to 60):`);
+    for (const [index, app] of autoApps.slice(0, 60).entries()) {
+      lines.push(`${index + 1}. ${app.name} [${app.source}]`);
+    }
+  }
+
+  return lines.join('\n');
 }
 
 async function launchSoftware(
@@ -287,16 +347,37 @@ async function launchSoftware(
     throw new Error('A software name is required.');
   }
 
-  if (softwarePaths.length === 0) {
-    return 'No software folders or executables configured. Add paths in Settings.';
+  // Prefer explicit configured paths & nicknames first
+  if (softwarePaths.length > 0) {
+    const executables = await discoverExecutables(softwarePaths, softwareExecutableNicknames);
+    const manualMatches = await findExecutables(executables, software, entry => ({
+      exact: [entry.rootFolder, ...entry.relativeFolder.split(path.sep)],
+      partial: `${entry.rootFolder}${entry.relativeFolder}`,
+    }));
+    if (manualMatches.length > 0) {
+      return startExecutable(manualMatches, software);
+    }
   }
 
-  const executables = await discoverExecutables(softwarePaths, softwareExecutableNicknames);
-  const matches = await findExecutables(executables, software, entry => ({
-    exact: [entry.rootFolder, ...entry.relativeFolder.split(path.sep)],
-    partial: `${entry.rootFolder}${entry.relativeFolder}`,
-  }));
-  return startExecutable(matches, software);
+  // Fall back to zero-config auto-discovered Start Menu, Registry, and Microsoft Store apps
+  const discovered = await getAppIndexer().ensureReady();
+  const autoApps = discovered.filter(app => app.category === 'software');
+  let autoMatches = await findDiscoveredMatches(autoApps, software);
+  if (autoMatches.length === 0) {
+    autoMatches = await findDiscoveredMatches(discovered, software);
+  }
+
+  if (autoMatches.length === 0) {
+    return `No app matching "${software}" was found in Start Menu, Store apps, Registry, or configured folders.`;
+  }
+  if (autoMatches.length > 1) {
+    return [
+      'Multiple apps matched. Ask the user to choose one:',
+      ...autoMatches.slice(0, 15).map(app => `${app.name} (${app.source})`),
+    ].join('\n');
+  }
+
+  return launchDiscoveredApp(autoMatches[0]!);
 }
 
 export const appTools: ToolSpec[] = [
@@ -380,8 +461,8 @@ export const appTools: ToolSpec[] = [
       function: {
         name: 'launch_software',
         description:
-          'Launch a software application by name using executables inside configured software folders or directly configured executables. ' +
-          'Matches executable names and custom nicknames. If multiple executables match, ask the user to clarify.',
+          'Launch an installed software application by name using configured folders/nicknames or auto-discovered Start Menu, Registry, and Microsoft Store apps. ' +
+          'If multiple apps match, ask the user to clarify.',
         parameters: {
           type: 'object',
           properties: {
@@ -400,5 +481,24 @@ export const appTools: ToolSpec[] = [
         Array.isArray(settings.softwarePaths) ? settings.softwarePaths : [],
         settings.softwareExecutableNicknames ?? {}
       ),
+  },
+  {
+    name: 'rescan_installed_apps',
+    activityLabel: 'Scanning installed apps...',
+    riskLevel: 'read',
+    definition: {
+      type: 'function',
+      function: {
+        name: 'rescan_installed_apps',
+        description:
+          'Rescan Windows Start Menu, Registry, Microsoft Store, Steam, and Epic Games to refresh the installed apps and games index.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+    },
+    execute: async () => {
+      await getAppIndexer().rescan();
+      const stats = getAppIndexer().getStats();
+      return `Rescanned installed apps: found ${stats.games} games and ${stats.software} apps (${stats.total} total).`;
+    },
   },
 ];
