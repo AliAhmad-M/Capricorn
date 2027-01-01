@@ -19,25 +19,41 @@ describe('ShortcutManager & normalizeAccelerator', () => {
     expect(() => normalizeAccelerator('Alt+Shift', 'Alt+Space')).toThrow(/non-modifier/i);
   });
 
-  it('registers both shortcuts and unregisters previous ones on re-apply', () => {
+  it('registers toggle always and binds summon shortcut only while hidden to tray', () => {
+    const onSummonMini = vi.fn();
     const manager = createShortcutManager({
       onToggleView: vi.fn(),
-      onQuickAsk: vi.fn(),
+      onSummonMini,
     });
 
     const first = manager.apply({
       toggleViewShortcut: 'CommandOrControl+Alt+C',
-      quickAskShortcut: 'Alt+Space',
+      summonMiniShortcut: 'CommandOrControl+Space',
     });
-    expect(first).toEqual({ toggleViewRegistered: true, quickAskRegistered: true });
-    expect(globalShortcut.register).toHaveBeenCalledTimes(2);
+    expect(first).toEqual({ toggleViewRegistered: true, summonMiniRegistered: true });
+    // Tested availability then immediately released since app is visible
+    expect(globalShortcut.register).toHaveBeenCalledWith(
+      'CommandOrControl+Alt+C',
+      expect.any(Function)
+    );
+    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Space');
 
+    vi.clearAllMocks();
+    manager.setSummonActive(true);
+    expect(globalShortcut.register).toHaveBeenCalledWith('CommandOrControl+Space', onSummonMini);
+
+    vi.clearAllMocks();
+    manager.setSummonActive(false);
+    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Space');
+
+    vi.clearAllMocks();
+    manager.setSummonActive(true);
     manager.apply({
       toggleViewShortcut: 'CommandOrControl+Alt+V',
-      quickAskShortcut: 'Alt+K',
+      summonMiniShortcut: 'Alt+K',
     });
     expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Alt+C');
-    expect(globalShortcut.unregister).toHaveBeenCalledWith('Alt+Space');
+    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Space');
   });
 });
 

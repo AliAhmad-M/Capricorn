@@ -9,13 +9,12 @@ import {
   CHAT_SIZE,
   PORTRAIT_SIZE,
   PORTRAIT_WINDOW,
-  QUICK_ASK_SIZE,
 } from '../../shared/constants';
 import type { TranscriptEntry } from '../../shared/types';
 
 export interface WindowManagerOptions {
   shouldMinimizeToTray?: () => boolean;
-  canDismissQuickAskOnBlur?: () => boolean;
+  onVisibilityChanged?: (hiddenToTray: boolean) => void;
   onQuitRequested?: () => void;
 }
 
@@ -26,17 +25,16 @@ export interface WindowManager {
   broadcast: (channel: string, payload: unknown, except?: Electron.WebContents | null) => void;
   getPrimaryAudioTarget: () => Electron.WebContents | null;
   isChatOpen: () => boolean;
+  isHiddenToTray: () => boolean;
   showFull: () => void;
   showPortrait: () => void;
+  summonMiniFromTray: (transcript: TranscriptEntry[]) => void;
   hideToTray: () => void;
   restoreFromTray: () => void;
   toggleView: () => void;
   openChat: (transcript: TranscriptEntry[]) => void;
   closeChat: () => void;
   toggleChat: (transcript: TranscriptEntry[]) => void;
-  toggleQuickAsk: (transcript: TranscriptEntry[]) => void;
-  openQuickAsk: (transcript: TranscriptEntry[]) => void;
-  closeQuickAsk: () => void;
   openSettingsFromPortrait: () => void;
   openSettingsFromTray: () => void;
   onSettingsReady: () => void;
@@ -62,13 +60,15 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
   let fullWin: BrowserWindow | null = null;
   let portraitWin: BrowserWindow | null = null;
   let chatWin: BrowserWindow | null = null;
-  let quickAskWin: BrowserWindow | null = null;
   let settingsOpenedFromPortrait = false;
   let isQuitting = false;
   let lastVisibleMode: 'full' | 'portrait' = 'full';
+  let lastHiddenToTray: boolean | null = null;
 
   let portraitReady = false;
+  let wantFullVisible = false;
   let wantPortraitVisible = false;
+  let pendingSummonTranscript: TranscriptEntry[] | null = null;
   let initialPortraitBounds: Electron.Rectangle | null = null;
   let pendingSettingsReveal: NodeJS.Timeout | null = null;
 
@@ -88,6 +88,22 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
     }
   }
 
+  function isHiddenToTray(): boolean {
+    const fullVisible =
+      wantFullVisible || Boolean(fullWin && !fullWin.isDestroyed() && fullWin.isVisible());
+    const portraitVisible =
+      wantPortraitVisible ||
+      Boolean(portraitWin && !portraitWin.isDestroyed() && portraitWin.isVisible());
+    return !fullVisible && !portraitVisible;
+  }
+
+  function notifyVisibility(): void {
+    const hidden = isHiddenToTray();
+    if (hidden === lastHiddenToTray) return;
+    lastHiddenToTray = hidden;
+    options.onVisibilityChanged?.(hidden);
+  }
+
   function createFullWindow(show: boolean): BrowserWindow {
     const win = new BrowserWindow({
       width: 1040,
@@ -104,17 +120,31 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
 
     if (show) {
       win.once('ready-to-show', () => {
-        if (!win.isDestroyed() && lastVisibleMode === 'full') {
+        if (!win.isDestroyed() && lastVisibleMode === 'full' && wantFullVisible) {
           win.show();
+          wantFullVisible = false;
+          notifyVisibility();
         }
       });
     }
+
+    win.on('show', () => {
+      wantFullVisible = false;
+      notifyVisibility();
+    });
+
+    win.on('hide', () => {
+      wantFullVisible = false;
+      notifyVisibility();
+    });
 
     win.on('close', event => {
       const minimizeToTray = options.shouldMinimizeToTray?.() ?? true;
       if (!isQuitting && minimizeToTray) {
         event.preventDefault();
+        wantFullVisible = false;
         win.hide();
+        notifyVisibility();
       }
     });
 
@@ -127,7 +157,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
   }
 
   function createOverlay(
-    view: 'portrait' | 'chat' | 'quick-ask',
+    view: 'portrait' | 'chat',
     size: { width: number; height: number },
     position: { x?: number; y?: number } = {}
   ): BrowserWindow {
@@ -229,24 +259,6 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
     }
   }
 
-  function closeQuickAsk(): void {
-    if (quickAskWin && !quickAskWin.isDestroyed()) quickAskWin.hide();
-  }
-
-  function openQuickAsk(transcript: TranscriptEntry[]): void {
-    if (!quickAskWin || quickAskWin.isDestroyed()) return;
-    closeChat();
-    const cursor = screen.getCursorScreenPoint();
-    const area = screen.getDisplayNearestPoint(cursor).workArea;
-    const x = Math.round(area.x + (area.width - QUICK_ASK_SIZE.width) / 2);
-    const y = Math.round(area.y + Math.max(48, Math.round(area.height * 0.16)));
-    quickAskWin.setBounds({ x, y, ...QUICK_ASK_SIZE });
-    quickAskWin.webContents.send('capri:sync', transcript);
-    quickAskWin.show();
-    quickAskWin.focus();
-    quickAskWin.webContents.send('capri:focus');
-  }
-
   function openChat(transcript: TranscriptEntry[]): void {
     if (!portraitWin || !chatWin || !portraitWin.isVisible()) return;
     const { x, y } = placeChat(portraitRect());
@@ -265,39 +277,58 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
       initialPortraitBounds = null;
     }
     portraitWin.show();
+    notifyVisibility();
+    if (pendingSummonTranscript) {
+      const transcript = pendingSummonTranscript;
+      pendingSummonTranscript = null;
+      openChat(transcript);
+    }
   }
 
   function showFull(): void {
     if (!fullWin || fullWin.isDestroyed()) return;
     lastVisibleMode = 'full';
+    wantFullVisible = true;
     wantPortraitVisible = false;
+    pendingSummonTranscript = null;
     settingsOpenedFromPortrait = false;
     closeChat();
-    closeQuickAsk();
     if (portraitWin && !portraitWin.isDestroyed()) portraitWin.hide();
     if (fullWin.isMinimized()) fullWin.restore();
     fullWin.show();
     fullWin.focus();
+    notifyVisibility();
   }
 
   function showPortrait(): void {
     if (!portraitWin || portraitWin.isDestroyed()) return;
     lastVisibleMode = 'portrait';
+    wantFullVisible = false;
     wantPortraitVisible = true;
     closeChat();
-    closeQuickAsk();
     if (fullWin && !fullWin.isDestroyed()) fullWin.hide();
     if (portraitReady) {
       showPortraitWindowNow();
+    } else {
+      notifyVisibility();
     }
   }
 
+  function summonMiniFromTray(transcript: TranscriptEntry[]): void {
+    if (!isHiddenToTray()) return;
+    if (!portraitWin || portraitWin.isDestroyed()) return;
+    pendingSummonTranscript = transcript;
+    showPortrait();
+  }
+
   function hideToTray(): void {
+    wantFullVisible = false;
     wantPortraitVisible = false;
+    pendingSummonTranscript = null;
     closeChat();
-    closeQuickAsk();
     if (portraitWin && !portraitWin.isDestroyed()) portraitWin.hide();
     if (fullWin && !fullWin.isDestroyed()) fullWin.hide();
+    notifyVisibility();
   }
 
   function restoreFromTray(): void {
@@ -314,18 +345,22 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
       pendingSettingsReveal = null;
     }
     if (!fullWin || fullWin.isDestroyed()) return;
+    wantFullVisible = true;
     if (fullWin.isMinimized()) fullWin.restore();
     fullWin.show();
     fullWin.focus();
+    notifyVisibility();
   }
 
   function openSettings(fromPortrait: boolean): void {
     if (!fullWin || fullWin.isDestroyed()) return;
     settingsOpenedFromPortrait = fromPortrait;
+    wantFullVisible = true;
     wantPortraitVisible = false;
+    pendingSummonTranscript = null;
     closeChat();
-    closeQuickAsk();
     if (portraitWin && !portraitWin.isDestroyed()) portraitWin.hide();
+    notifyVisibility();
 
     if (fullWin.isVisible() && !fullWin.isMinimized()) {
       fullWin.webContents.send('capri:settings-open');
@@ -365,6 +400,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
 
     createWindows(startInMini: boolean) {
       lastVisibleMode = startInMini ? 'portrait' : 'full';
+      wantFullVisible = !startInMini;
       wantPortraitVisible = startInMini;
 
       const { workArea } = screen.getPrimaryDisplay();
@@ -386,14 +422,12 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
         }
       });
 
+      portraitWin.on('show', notifyVisibility);
+      portraitWin.on('hide', notifyVisibility);
+
       chatWin = createOverlay('chat', CHAT_SIZE);
-      quickAskWin = createOverlay('quick-ask', QUICK_ASK_SIZE);
-      quickAskWin.on('blur', () => {
-        if (options.canDismissQuickAskOnBlur?.() !== false) {
-          closeQuickAsk();
-        }
-      });
       fullWin = createFullWindow(!startInMini);
+      notifyVisibility();
     },
 
     setQuitting(quitting: boolean) {
@@ -401,7 +435,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
     },
 
     broadcast(channel, payload, except) {
-      for (const win of [fullWin, portraitWin, chatWin, quickAskWin]) {
+      for (const win of [fullWin, portraitWin, chatWin]) {
         if (win && !win.isDestroyed() && win.webContents !== except) {
           win.webContents.send(channel, payload);
         }
@@ -409,7 +443,7 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
     },
 
     getPrimaryAudioTarget() {
-      const candidates = [fullWin, quickAskWin, chatWin, portraitWin];
+      const candidates = [fullWin, chatWin, portraitWin];
       for (const win of candidates) {
         if (win && !win.isDestroyed() && win.isVisible()) {
           return win.webContents;
@@ -428,14 +462,13 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
       const fullChatOpen = Boolean(
         fullWin && !fullWin.isDestroyed() && fullWin.isVisible() && !fullWin.isMinimized()
       );
-      const quickAskOpen = Boolean(
-        quickAskWin && !quickAskWin.isDestroyed() && quickAskWin.isVisible()
-      );
-      return miniChatOpen || fullChatOpen || quickAskOpen;
+      return miniChatOpen || fullChatOpen;
     },
 
+    isHiddenToTray,
     showFull,
     showPortrait,
+    summonMiniFromTray,
     hideToTray,
     restoreFromTray,
 
@@ -451,14 +484,6 @@ export function createWindowManager(options: WindowManagerOptions = {}): WindowM
       if (!chatWin || chatWin.isDestroyed()) return;
       if (chatWin.isVisible()) closeChat();
       else openChat(transcript);
-    },
-
-    openQuickAsk,
-    closeQuickAsk,
-    toggleQuickAsk(transcript) {
-      if (!quickAskWin || quickAskWin.isDestroyed()) return;
-      if (quickAskWin.isVisible()) closeQuickAsk();
-      else openQuickAsk(transcript);
     },
 
     openSettingsFromPortrait() {

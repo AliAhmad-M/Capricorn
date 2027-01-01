@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import {
-  DEFAULT_QUICK_ASK_SHORTCUT,
+  DEFAULT_SUMMON_MINI_SHORTCUT,
   DEFAULT_TIME_ZONE,
   DEFAULT_TOGGLE_SHORTCUT,
   MAX_MODEL_ID_LENGTH,
@@ -51,7 +51,7 @@ export function createDefaultSettings(): AppSettings {
     minimizeToTray: true,
     launchAtLogin: false,
     toggleViewShortcut: DEFAULT_TOGGLE_SHORTCUT,
-    quickAskShortcut: DEFAULT_QUICK_ASK_SHORTCUT,
+    summonMiniShortcut: DEFAULT_SUMMON_MINI_SHORTCUT,
     groqApiKey: '',
     groqTextModels: [],
     groqVoiceModels: [],
@@ -354,10 +354,10 @@ export class SettingsStore {
         typeof saved['toggleViewShortcut'] === 'string' && saved['toggleViewShortcut'].trim()
           ? saved['toggleViewShortcut'].trim()
           : DEFAULT_TOGGLE_SHORTCUT,
-      quickAskShortcut:
-        typeof saved['quickAskShortcut'] === 'string' && saved['quickAskShortcut'].trim()
-          ? saved['quickAskShortcut'].trim()
-          : DEFAULT_QUICK_ASK_SHORTCUT,
+      summonMiniShortcut:
+        typeof saved['summonMiniShortcut'] === 'string' && saved['summonMiniShortcut'].trim()
+          ? saved['summonMiniShortcut'].trim()
+          : DEFAULT_SUMMON_MINI_SHORTCUT,
       speechEnabled: saved['speechEnabled'] !== false,
       proactiveEnabled: saved['proactiveEnabled'] !== false,
       proactiveFrequency: normalizeProactiveFrequency(saved['proactiveFrequency']),
@@ -388,7 +388,7 @@ export class SettingsStore {
     brainConfig: BrainConfiguration,
     shortcutStatus: ShortcutRegistrationStatus = {
       toggleViewRegistered: true,
-      quickAskRegistered: true,
+      summonMiniRegistered: true,
     }
   ): RendererSettings {
     const {

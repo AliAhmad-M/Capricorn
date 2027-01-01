@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { DEFAULT_QUICK_ASK_SHORTCUT, DEFAULT_TOGGLE_SHORTCUT } from '../../shared/constants';
+import { DEFAULT_SUMMON_MINI_SHORTCUT, DEFAULT_TOGGLE_SHORTCUT } from '../../shared/constants';
 import type {
   InviteQuotaStatus,
   ProactiveFrequency,
@@ -580,14 +580,14 @@ export function SettingsPage({
                   <div class="cfg-card">
                     <h3 class="cfg-card-title">Global Hotkeys</h3>
                     <ShortcutField
-                      id="shortcut-quick-ask"
-                      label="Quick Ask overlay"
-                      description="Summon the floating Quick Ask bar over any window."
-                      value={settings.quickAskShortcut}
-                      defaultValue={DEFAULT_QUICK_ASK_SHORTCUT}
-                      registered={settings.shortcutStatus.quickAskRegistered}
+                      id="shortcut-summon-mini"
+                      label="Summon mini view"
+                      description="Open mini view when Capricorn is closed (hidden to tray)."
+                      value={settings.summonMiniShortcut}
+                      defaultValue={DEFAULT_SUMMON_MINI_SHORTCUT}
+                      registered={settings.shortcutStatus.summonMiniRegistered}
                       onSave={async accelerator => {
-                        const result = await api.setShortcuts({ quickAskShortcut: accelerator });
+                        const result = await api.setShortcuts({ summonMiniShortcut: accelerator });
                         onSettingsUpdated({ ...settings, ...result });
                       }}
                     />

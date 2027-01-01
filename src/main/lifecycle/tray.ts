@@ -11,7 +11,6 @@ export interface TrayCallbacks {
   getState: () => TrayState;
   onOpenFull: () => void;
   onShowPortrait: () => void;
-  onQuickAsk?: () => void;
   onHideToTray: () => void;
   onToggleDefault: () => void;
   onToggleSpeech: (enabled: boolean) => Promise<void>;
@@ -35,7 +34,6 @@ export function createTrayController(callbacks: TrayCallbacks): TrayController {
     const state = callbacks.getState();
     const menu = Menu.buildFromTemplate([
       { label: 'Open Capricorn', click: callbacks.onOpenFull },
-      ...(callbacks.onQuickAsk ? [{ label: 'Quick Ask', click: callbacks.onQuickAsk }] : []),
       { label: 'Mini Portrait', click: callbacks.onShowPortrait },
       { label: 'Hide to Tray', click: callbacks.onHideToTray },
       { type: 'separator' },

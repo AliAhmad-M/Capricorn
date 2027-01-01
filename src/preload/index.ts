@@ -66,7 +66,6 @@ const capriWindowApi: CapriWindowAPI = {
   closeSettings: () => ipcRenderer.send('win:settings-close'),
   toggleChat: () => ipcRenderer.send('win:chat-toggle'),
   closeChat: () => ipcRenderer.send('win:chat-close'),
-  closeQuickAsk: () => ipcRenderer.send('win:quick-ask-close'),
   dragStart: () => ipcRenderer.send('win:drag-start'),
   dragMove: () => ipcRenderer.send('win:drag-move'),
   dragEnd: () => ipcRenderer.send('win:drag-end'),

@@ -34,7 +34,7 @@ export interface SecretStatus {
 
 export interface ShortcutRegistrationStatus {
   toggleViewRegistered: boolean;
-  quickAskRegistered: boolean;
+  summonMiniRegistered: boolean;
 }
 
 export type ProactiveFrequency = 'rare' | 'normal' | 'chatty';
@@ -79,7 +79,7 @@ export interface AppSettings {
   minimizeToTray: boolean;
   launchAtLogin: boolean;
   toggleViewShortcut: string;
-  quickAskShortcut: string;
+  summonMiniShortcut: string;
   groqApiKey: string;
   groqTextModel?: string;
   groqTextModels: string[];
@@ -241,7 +241,7 @@ export interface AskResult {
   cancelled?: boolean;
 }
 
-export type ViewMode = 'full' | 'portrait' | 'chat' | 'quick-ask' | 'settings';
+export type ViewMode = 'full' | 'portrait' | 'chat' | 'settings';
 
 export type CapriState = 'idle' | 'think' | 'eureka' | 'respond';
 
@@ -304,7 +304,6 @@ export interface CapriWindowAPI {
   closeSettings: () => void;
   toggleChat: () => void;
   closeChat: () => void;
-  closeQuickAsk: () => void;
   dragStart: () => void;
   dragMove: () => void;
   dragEnd: () => void;
@@ -350,9 +349,12 @@ export interface CapriSettingsAPI {
   setStartInMini: (startInMini: boolean) => Promise<{ startInMini: boolean }>;
   setMinimizeToTray: (minimizeToTray: boolean) => Promise<{ minimizeToTray: boolean }>;
   setLaunchAtLogin: (launchAtLogin: boolean) => Promise<{ launchAtLogin: boolean }>;
-  setShortcuts: (shortcuts: { toggleViewShortcut?: string; quickAskShortcut?: string }) => Promise<{
+  setShortcuts: (shortcuts: {
+    toggleViewShortcut?: string;
+    summonMiniShortcut?: string;
+  }) => Promise<{
     toggleViewShortcut: string;
-    quickAskShortcut: string;
+    summonMiniShortcut: string;
     shortcutStatus: ShortcutRegistrationStatus;
   }>;
   selectStartDirectory: () => Promise<string[]>;

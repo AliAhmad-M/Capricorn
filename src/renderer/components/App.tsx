@@ -11,7 +11,6 @@ import { CapriStreamPlayer } from '../audio/streamPlayer';
 import { ChatPanel } from './ChatPanel';
 import { Loader } from './Loader';
 import { Portrait } from './Portrait';
-import { QuickAsk } from './QuickAsk';
 import { SettingsPage } from './SettingsPage';
 import type { ToolActivityItem } from './ToolActivityList';
 
@@ -561,26 +560,6 @@ export function App() {
     setBooted(true);
     setFocusTrigger(t => t + 1);
   }, []);
-
-  if (INITIAL_VIEW === 'quick-ask') {
-    return (
-      <QuickAsk
-        state={capriState}
-        busy={busy}
-        speechEnabled={speechEnabled}
-        transcript={transcript}
-        streamingText={streamingText}
-        toolActivities={toolActivities}
-        confirmations={confirmations}
-        focusTrigger={focusTrigger}
-        onToggleSpeech={handleToggleSpeech}
-        onSend={handleSend}
-        onCancel={handleCancel}
-        onRespondConfirmation={handleRespondConfirmation}
-        onBusyOverride={setBusy}
-      />
-    );
-  }
 
   return (
     <>

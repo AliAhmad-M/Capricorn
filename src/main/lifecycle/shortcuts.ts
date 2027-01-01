@@ -1,20 +1,21 @@
 import { globalShortcut } from 'electron';
 
-import { DEFAULT_QUICK_ASK_SHORTCUT, DEFAULT_TOGGLE_SHORTCUT } from '../../shared/constants';
+import { DEFAULT_SUMMON_MINI_SHORTCUT, DEFAULT_TOGGLE_SHORTCUT } from '../../shared/constants';
 import type { ShortcutRegistrationStatus } from '../../shared/types';
 
 export interface ShortcutHandlers {
   onToggleView: () => void;
-  onQuickAsk: () => void;
+  onSummonMini: () => void;
 }
 
 export interface ShortcutConfig {
   toggleViewShortcut: string;
-  quickAskShortcut: string;
+  summonMiniShortcut: string;
 }
 
 export interface ShortcutManager {
   apply: (config: ShortcutConfig) => ShortcutRegistrationStatus;
+  setSummonActive: (active: boolean) => void;
   getStatus: () => ShortcutRegistrationStatus;
   unregisterAll: () => void;
 }
@@ -43,7 +44,7 @@ export function normalizeAccelerator(raw: unknown, fallback: string): string {
     .map(p => p.trim())
     .filter(Boolean);
   if (parts.length < 2) {
-    throw new Error('Shortcut must include at least one modifier key (e.g. Alt+Space).');
+    throw new Error('Shortcut must include at least one modifier key (e.g. Ctrl+Space).');
   }
 
   const key = parts[parts.length - 1]!;
@@ -60,10 +61,13 @@ export function normalizeAccelerator(raw: unknown, fallback: string): string {
 
 export function createShortcutManager(handlers: ShortcutHandlers): ShortcutManager {
   let registeredToggle: string | null = null;
-  let registeredQuickAsk: string | null = null;
+  let registeredSummon: string | null = null;
+  let configuredToggle: string | null = null;
+  let configuredSummon: string | null = null;
+  let summonActive = false;
   let status: ShortcutRegistrationStatus = {
     toggleViewRegistered: false,
-    quickAskRegistered: false,
+    summonMiniRegistered: false,
   };
 
   function safeUnregister(accelerator: string | null): void {
@@ -75,14 +79,43 @@ export function createShortcutManager(handlers: ShortcutHandlers): ShortcutManag
     }
   }
 
+  function registerSummonIfActive(): boolean {
+    safeUnregister(registeredSummon);
+    registeredSummon = null;
+
+    if (!configuredSummon) return false;
+    if (configuredSummon.toLowerCase() === configuredToggle?.toLowerCase()) {
+      return false;
+    }
+
+    let ok = false;
+    try {
+      ok = globalShortcut.register(configuredSummon, handlers.onSummonMini);
+      if (ok) {
+        if (summonActive) {
+          registeredSummon = configuredSummon;
+        } else {
+          // Only keep the summon shortcut bound while hidden to tray so other apps keep Ctrl+Space
+          safeUnregister(configuredSummon);
+        }
+      }
+    } catch {
+      ok = false;
+    }
+
+    return ok;
+  }
+
   function apply(config: ShortcutConfig): ShortcutRegistrationStatus {
     safeUnregister(registeredToggle);
-    safeUnregister(registeredQuickAsk);
+    safeUnregister(registeredSummon);
     registeredToggle = null;
-    registeredQuickAsk = null;
+    registeredSummon = null;
 
     const toggleAcc = config.toggleViewShortcut.trim() || DEFAULT_TOGGLE_SHORTCUT;
-    const quickAskAcc = config.quickAskShortcut.trim() || DEFAULT_QUICK_ASK_SHORTCUT;
+    const summonAcc = config.summonMiniShortcut.trim() || DEFAULT_SUMMON_MINI_SHORTCUT;
+    configuredToggle = toggleAcc;
+    configuredSummon = summonAcc;
 
     let toggleOk = false;
     try {
@@ -92,33 +125,42 @@ export function createShortcutManager(handlers: ShortcutHandlers): ShortcutManag
       toggleOk = false;
     }
 
-    let quickAskOk = false;
-    if (quickAskAcc.toLowerCase() !== toggleAcc.toLowerCase()) {
-      try {
-        quickAskOk = globalShortcut.register(quickAskAcc, handlers.onQuickAsk);
-        if (quickAskOk) registeredQuickAsk = quickAskAcc;
-      } catch {
-        quickAskOk = false;
-      }
-    }
+    const summonOk = registerSummonIfActive();
 
     status = {
       toggleViewRegistered: toggleOk,
-      quickAskRegistered: quickAskOk,
+      summonMiniRegistered: summonOk,
     };
 
     return { ...status };
   }
 
+  function setSummonActive(active: boolean): void {
+    if (summonActive === active) return;
+    summonActive = active;
+
+    if (!configuredSummon) return;
+
+    if (!summonActive) {
+      safeUnregister(registeredSummon);
+      registeredSummon = null;
+      return;
+    }
+
+    const ok = registerSummonIfActive();
+    status = { ...status, summonMiniRegistered: ok };
+  }
+
   return {
     apply,
+    setSummonActive,
     getStatus: () => ({ ...status }),
     unregisterAll() {
       safeUnregister(registeredToggle);
-      safeUnregister(registeredQuickAsk);
+      safeUnregister(registeredSummon);
       registeredToggle = null;
-      registeredQuickAsk = null;
-      status = { toggleViewRegistered: false, quickAskRegistered: false };
+      registeredSummon = null;
+      status = { toggleViewRegistered: false, summonMiniRegistered: false };
     },
   };
 }

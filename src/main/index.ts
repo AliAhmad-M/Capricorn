@@ -27,7 +27,7 @@ let proactiveEngine: ProactiveEngine | null = null;
 
 const windows = createWindowManager({
   shouldMinimizeToTray: () => settingsStore.get().minimizeToTray,
-  canDismissQuickAskOnBlur: () => !(ipcController?.isBusyOrConfirming() ?? false),
+  onVisibilityChanged: hiddenToTray => shortcuts.setSummonActive(hiddenToTray),
   onQuitRequested: () => {
     windows.setQuitting(true);
     app.quit();
@@ -36,7 +36,7 @@ const windows = createWindowManager({
 
 const shortcuts = createShortcutManager({
   onToggleView: () => windows.toggleView(),
-  onQuickAsk: () => windows.toggleQuickAsk(ipcController?.getTranscript() ?? []),
+  onSummonMini: () => windows.summonMiniFromTray(ipcController?.getTranscript() ?? []),
 });
 
 if (hasSingleInstanceLock) {
@@ -88,7 +88,6 @@ if (hasSingleInstanceLock) {
         };
       },
       onOpenFull: () => windows.showFull(),
-      onQuickAsk: () => windows.toggleQuickAsk(ipcController?.getTranscript() ?? []),
       onShowPortrait: () => windows.showPortrait(),
       onHideToTray: () => windows.hideToTray(),
       onToggleDefault: () => windows.restoreFromTray(),
@@ -111,8 +110,9 @@ if (hasSingleInstanceLock) {
 
     shortcuts.apply({
       toggleViewShortcut: currentSettings.toggleViewShortcut,
-      quickAskShortcut: currentSettings.quickAskShortcut,
+      summonMiniShortcut: currentSettings.summonMiniShortcut,
     });
+    shortcuts.setSummonActive(windows.isHiddenToTray());
 
     proactiveEngine = createProactiveEngine({
       getSettings: () => settingsStore.get(),

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 
 import {
-  DEFAULT_QUICK_ASK_SHORTCUT,
+  DEFAULT_SUMMON_MINI_SHORTCUT,
   DEFAULT_TOGGLE_SHORTCUT,
   MAX_API_KEY_LENGTH,
   MAX_AUDIO_BYTES,
@@ -53,7 +53,7 @@ export interface IpcHandlerOptions {
   getShortcutStatus?: () => ShortcutRegistrationStatus;
   onShortcutsChanged?: (shortcuts: {
     toggleViewShortcut: string;
-    quickAskShortcut: string;
+    summonMiniShortcut: string;
   }) => ShortcutRegistrationStatus;
 }
 
@@ -240,7 +240,7 @@ export function registerIpcHandlers(
   const getShortcutStatus = (): ShortcutRegistrationStatus =>
     options.getShortcutStatus?.() ?? {
       toggleViewRegistered: true,
-      quickAskRegistered: true,
+      summonMiniRegistered: true,
     };
 
   ipcMain.handle('settings:get', () =>
@@ -480,32 +480,32 @@ export function registerIpcHandlers(
       throw new Error('Invalid shortcut settings.');
     }
 
-    const input = raw as { toggleViewShortcut?: unknown; quickAskShortcut?: unknown };
+    const input = raw as { toggleViewShortcut?: unknown; summonMiniShortcut?: unknown };
     const current = settingsStore.get();
 
     const toggleViewShortcut =
       input.toggleViewShortcut !== undefined
         ? normalizeAccelerator(input.toggleViewShortcut, DEFAULT_TOGGLE_SHORTCUT)
         : current.toggleViewShortcut;
-    const quickAskShortcut =
-      input.quickAskShortcut !== undefined
-        ? normalizeAccelerator(input.quickAskShortcut, DEFAULT_QUICK_ASK_SHORTCUT)
-        : current.quickAskShortcut;
+    const summonMiniShortcut =
+      input.summonMiniShortcut !== undefined
+        ? normalizeAccelerator(input.summonMiniShortcut, DEFAULT_SUMMON_MINI_SHORTCUT)
+        : current.summonMiniShortcut;
 
-    if (toggleViewShortcut.toLowerCase() === quickAskShortcut.toLowerCase()) {
-      throw new Error('Toggle View and Quick Ask shortcuts cannot be the same.');
+    if (toggleViewShortcut.toLowerCase() === summonMiniShortcut.toLowerCase()) {
+      throw new Error('Toggle View and Summon Mini View shortcuts cannot be the same.');
     }
 
-    const updated = await settingsStore.update({ toggleViewShortcut, quickAskShortcut });
+    const updated = await settingsStore.update({ toggleViewShortcut, summonMiniShortcut });
     const shortcutStatus =
       options.onShortcutsChanged?.({
         toggleViewShortcut: updated.toggleViewShortcut,
-        quickAskShortcut: updated.quickAskShortcut,
+        summonMiniShortcut: updated.summonMiniShortcut,
       }) ?? getShortcutStatus();
 
     return {
       toggleViewShortcut: updated.toggleViewShortcut,
-      quickAskShortcut: updated.quickAskShortcut,
+      summonMiniShortcut: updated.summonMiniShortcut,
       shortcutStatus,
     };
   });
@@ -991,7 +991,6 @@ export function registerIpcHandlers(
   ipcMain.on('win:settings-close', () => windows.closeSettings());
   ipcMain.on('win:chat-toggle', () => windows.toggleChat(transcript));
   ipcMain.on('win:chat-close', () => windows.closeChat());
-  ipcMain.on('win:quick-ask-close', () => windows.closeQuickAsk());
   ipcMain.on('win:drag-start', () => windows.dragStart());
   ipcMain.on('win:drag-move', () => windows.dragMove());
   ipcMain.on('win:drag-end', () => windows.dragEnd());

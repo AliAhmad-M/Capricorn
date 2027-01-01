@@ -47,44 +47,74 @@ body {
   position: relative;
   transition: --accent 0.4s ease;
   background:
-    radial-gradient(60% 45% at 88% 0%, rgba(0, 240, 255, 0.16), transparent 70%),
-    radial-gradient(55% 50% at 0% 100%, rgba(255, 42, 109, 0.2), transparent 70%),
+    radial-gradient(60% 45% at 88% 0%, rgba(0, 240, 255, 0.09), transparent 70%),
+    radial-gradient(55% 50% at 0% 100%, rgba(255, 42, 109, 0.11), transparent 70%),
     radial-gradient(
       42% 34% at 22% 32%,
-      color-mix(in srgb, var(--accent) 16%, transparent),
+      color-mix(in srgb, var(--accent) 9%, transparent),
       transparent 70%
     ),
-    #090012;
+    #040008;
 }
 
-/* Floor grid */
+/* 3D isometric perspective Deltarune-style dual-layer parallax grid */
 body::before {
   content: '';
   position: fixed;
-  left: -50%;
-  right: -50%;
-  bottom: 0;
-  height: 58%;
+  left: -85%;
+  right: -85%;
+  top: -15%;
+  bottom: -65%;
   z-index: 0;
   pointer-events: none;
-  background:
+  background-image:
     linear-gradient(
       to right,
-      color-mix(in srgb, var(--accent) 80%, transparent) 1px,
+      color-mix(in srgb, var(--accent) 42%, transparent) 1px,
       transparent 1px
     ),
     linear-gradient(
       to bottom,
-      color-mix(in srgb, var(--accent) 80%, transparent) 1px,
+      color-mix(in srgb, var(--accent) 42%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--accent) 18%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--accent) 18%, transparent) 1px,
       transparent 1px
     );
   background-size:
-    64px 64px,
-    64px 64px;
-  transform: perspective(1200px) rotateX(60deg);
-  transform-origin: 50% 100%;
-  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 88%);
-  mask-image: linear-gradient(to top, #000 0%, transparent 88%);
+    56px 56px,
+    56px 56px,
+    56px 56px,
+    56px 56px;
+  transform: perspective(1050px) rotateX(58deg) rotateZ(45deg);
+  transform-origin: 50% 62%;
+  animation: deltarune-grid 8s linear infinite;
+  -webkit-mask-image: radial-gradient(ellipse 72% 65% at 50% 62%, #000 18%, transparent 82%);
+  mask-image: radial-gradient(ellipse 72% 65% at 50% 62%, #000 18%, transparent 82%);
+}
+
+@keyframes deltarune-grid {
+  from {
+    background-position:
+      0 0,
+      0 0,
+      28px 28px,
+      28px 28px;
+  }
+  to {
+    background-position:
+      112px 112px,
+      112px 112px,
+      -28px -28px,
+      -28px -28px;
+  }
 }
 
 /* Scaline and vignette */
@@ -95,8 +125,8 @@ body::after {
   z-index: 50;
   pointer-events: none;
   background:
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.06) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.62) 100%);
 }
 
 button:disabled {
@@ -753,7 +783,7 @@ body[data-state='respond'] .dot {
   flex-direction: column;
   padding: 22px;
   gap: 14px;
-  background: rgba(6, 0, 14, 0.64);
+  background: rgba(4, 0, 10, 0.82);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
@@ -1997,99 +2027,4 @@ body[data-view='chat'] .composer-mic:hover:not(:disabled) {
 .confirm-btn--deny:hover {
   color: var(--red);
   border-color: var(--red);
-}
-
-/* Quick-Ask Spotlight Overlay */
-body[data-view='quick-ask'] {
-  background: transparent;
-  overflow: hidden;
-}
-
-body[data-view='quick-ask']::before,
-body[data-view='quick-ask']::after {
-  display: none;
-}
-
-.quick-ask-shell {
-  width: 100vw;
-  height: 100vh;
-  padding: 6px;
-}
-
-.quick-ask-frame {
-  height: 100%;
-  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.72));
-}
-
-.quick-ask-panel {
-  display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
-  gap: 16px;
-  height: 100%;
-  padding: 14px 16px;
-  overflow: hidden;
-  background: #080312;
-}
-
-.quick-ask-side {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-}
-
-.quick-ask-side .side {
-  gap: 10px;
-}
-
-.quick-ask-side .portrait-wrap {
-  --cut: 14px;
-}
-
-.quick-ask-main {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  min-height: 0;
-}
-
-.quick-ask-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex: 0 0 auto;
-}
-
-.quick-ask-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.quick-ask-composer {
-  flex: 0 0 auto;
-  gap: 8px;
-}
-
-.quick-ask-composer .composer-textarea {
-  height: 42px;
-  min-height: 42px;
-  font-size: 14px;
-}
-
-.quick-ask-composer .send,
-.quick-ask-composer .composer-mic {
-  flex: 0 0 42px;
-  height: 42px;
-}
-
-.quick-ask-log {
-  flex: 1;
-  min-height: 0;
-}
-
-.quick-ask-empty {
-  font-size: 13px;
 }
