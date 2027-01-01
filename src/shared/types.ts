@@ -1,4 +1,28 @@
-export type SecretKeyName = 'groqApiKey' | 'braveApiKey' | 'fishApiKey';
+export type SecretKeyName = 'groqApiKey' | 'braveApiKey' | 'fishApiKey' | 'inviteCode';
+
+export interface InviteQuotaBucket {
+  chat: number;
+  stt: number;
+  tts: number;
+  search: number;
+}
+
+export interface InviteQuotaStatus {
+  valid: boolean;
+  label?: string;
+  expiresAt?: string | null;
+  day?: string;
+  limits?: InviteQuotaBucket;
+  usage?: InviteQuotaBucket;
+  remaining?: InviteQuotaBucket;
+  services?: {
+    groq: boolean;
+    fish: boolean;
+    brave: boolean;
+  };
+  error?: string;
+  code?: string;
+}
 
 export type SecretSource = 'settings' | 'env' | 'none';
 
@@ -6,6 +30,40 @@ export interface SecretStatus {
   configured: boolean;
   source: SecretSource;
   hint: string;
+}
+
+export interface ShortcutRegistrationStatus {
+  toggleViewRegistered: boolean;
+  quickAskRegistered: boolean;
+}
+
+export type ProactiveFrequency = 'rare' | 'normal' | 'chatty';
+
+export type ProactiveSource = 'mix' | 'llm' | 'local';
+
+export type ProactiveTrigger =
+  | 'boot_greeting'
+  | 'unlock'
+  | 'resume'
+  | 'idle_return'
+  | 'bored_idle'
+  | 'late_night'
+  | 'morning_greeting'
+  | 'long_session'
+  | 'power_ac'
+  | 'power_battery'
+  | 'high_cpu'
+  | 'high_ram'
+  | 'game_launched'
+  | 'app_launched'
+  | 'random_banter';
+
+export interface ProactiveEvent {
+  turnId: number;
+  text: string;
+  trigger: ProactiveTrigger;
+  source: 'llm' | 'local';
+  showBubble?: boolean;
 }
 
 export interface AppSettings {
@@ -18,6 +76,10 @@ export interface AppSettings {
   startDirectory: string;
   requireStart: boolean;
   startInMini: boolean;
+  minimizeToTray: boolean;
+  launchAtLogin: boolean;
+  toggleViewShortcut: string;
+  quickAskShortcut: string;
   groqApiKey: string;
   groqTextModel?: string;
   groqTextModels: string[];
@@ -27,7 +89,12 @@ export interface AppSettings {
   fishApiKey: string;
   fishVoiceId: string;
   fishTtsModels: string[];
+  proxyUrl: string;
+  inviteCode: string;
   speechEnabled: boolean;
+  proactiveEnabled: boolean;
+  proactiveFrequency: ProactiveFrequency;
+  proactiveSource: ProactiveSource;
   groqModel?: string;
   fishModel?: string;
 }
@@ -42,9 +109,11 @@ export interface BrainConfiguration {
 
 export interface RendererSettings extends Omit<
   AppSettings,
-  'groqApiKey' | 'braveApiKey' | 'fishApiKey' | 'groqModel' | 'fishModel'
+  'groqApiKey' | 'braveApiKey' | 'fishApiKey' | 'inviteCode' | 'groqModel' | 'fishModel'
 > {
   defaultStartDirectory: string;
+  defaultProxyUrl: string;
+  effectiveProxyUrl: string;
   groqTextModel: string;
   groqTextModels: string[];
   groqVoiceModel: string;
@@ -53,9 +122,13 @@ export interface RendererSettings extends Omit<
   hasGroqApiKey: boolean;
   hasBraveApiKey: boolean;
   hasFishApiKey: boolean;
+  hasInviteCode: boolean;
+  hasBrainAccess: boolean;
   groqApiKeyStatus: SecretStatus;
   braveApiKeyStatus: SecretStatus;
   fishApiKeyStatus: SecretStatus;
+  inviteCodeStatus: SecretStatus;
+  shortcutStatus: ShortcutRegistrationStatus;
 }
 
 export interface ToolCall {
@@ -82,8 +155,22 @@ export interface ToolResult {
 
 export interface ToolUsage {
   id: string;
+  toolName?: string;
   label: string;
   active: boolean;
+  ok?: boolean;
+}
+
+export type ConfirmationRisk = 'write' | 'destructive';
+
+export type ConfirmationDecision = 'allow' | 'allow-session' | 'deny';
+
+export interface ConfirmationRequest {
+  id: string;
+  toolName: string;
+  title: string;
+  detail: string;
+  risk: ConfirmationRisk;
 }
 
 export interface TranscriptEntry {
@@ -151,9 +238,10 @@ export type StringMatchAlgorithm = 'naive' | 'kmp';
 export interface AskResult {
   text: string;
   messages: ConversationMessage[];
+  cancelled?: boolean;
 }
 
-export type ViewMode = 'full' | 'portrait' | 'chat' | 'settings';
+export type ViewMode = 'full' | 'portrait' | 'chat' | 'quick-ask' | 'settings';
 
 export type CapriState = 'idle' | 'think' | 'eureka' | 'respond';
 
@@ -168,7 +256,14 @@ export interface ExecutableEntry {
 
 export interface CapriAPI {
   warmup: () => Promise<boolean>;
-  ask: (query: string, options?: { speak?: boolean }) => Promise<{ text: string; turnId: number }>;
+  ask: (
+    query: string,
+    options?: { speak?: boolean }
+  ) => Promise<{ text: string; turnId: number; cancelled?: boolean }>;
+  cancel: () => void;
+  respondConfirmation: (id: string, decision: ConfirmationDecision) => void;
+  openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  openLocalPath: (targetPath: string) => Promise<{ ok: boolean; error?: string }>;
   newChat: () => Promise<{ sessionId: string }>;
   listChats: () => Promise<ChatSessionListResult>;
   openChat: (sessionId: string) => Promise<OpenedChatSessionResult>;
@@ -195,15 +290,21 @@ export interface CapriAPI {
   onAudioChunk: (callback: (payload: { turnId: number; chunk: Uint8Array }) => void) => () => void;
   onAudioEnd: (callback: (payload: { turnId: number }) => void) => () => void;
   onAudioError: (callback: (payload: { turnId: number; error: string }) => void) => () => void;
+  onConfirmRequest: (callback: (request: ConfirmationRequest) => void) => () => void;
+  onConfirmResolved: (callback: (payload: { id: string }) => void) => () => void;
+  onProactive: (callback: (event: ProactiveEvent) => void) => () => void;
+  triggerProactiveTest: () => Promise<{ ok: boolean; text?: string; error?: string }>;
 }
 
 export interface CapriWindowAPI {
   showFull: () => void;
   showPortrait: () => void;
   openSettings: () => void;
+  notifySettingsReady: () => void;
   closeSettings: () => void;
   toggleChat: () => void;
   closeChat: () => void;
+  closeQuickAsk: () => void;
   dragStart: () => void;
   dragMove: () => void;
   dragEnd: () => void;
@@ -217,6 +318,7 @@ export interface CapriWindowAPI {
   onSettingsOpen: (callback: () => void) => () => void;
   onSettingsClose: (callback: () => void) => () => void;
   onSpeechEnabled: (callback: (enabled: boolean) => void) => () => void;
+  onChatVisibility: (callback: (open: boolean) => void) => () => void;
 }
 
 export interface CapriSettingsAPI {
@@ -232,11 +334,27 @@ export interface CapriSettingsAPI {
   setFishApiKey: (
     apiKey: string
   ) => Promise<{ hasFishApiKey: boolean; fishApiKeyStatus: SecretStatus }>;
+  setProxyAccess: (options: { proxyUrl?: string; inviteCode?: string }) => Promise<{
+    proxyUrl: string;
+    effectiveProxyUrl: string;
+    hasInviteCode: boolean;
+    hasBrainAccess: boolean;
+    inviteCodeStatus: SecretStatus;
+    quota?: InviteQuotaStatus;
+  }>;
+  checkInviteStatus: () => Promise<InviteQuotaStatus>;
   setFishVoiceId: (voiceId: string) => Promise<{ fishVoiceId: string }>;
   setFishTtsModels: (models: string[]) => Promise<{ fishTtsModels: string[] }>;
   setUserName: (userName: string) => Promise<RendererSettings>;
   setRequireStart: (requireStart: boolean) => Promise<{ requireStart: boolean }>;
   setStartInMini: (startInMini: boolean) => Promise<{ startInMini: boolean }>;
+  setMinimizeToTray: (minimizeToTray: boolean) => Promise<{ minimizeToTray: boolean }>;
+  setLaunchAtLogin: (launchAtLogin: boolean) => Promise<{ launchAtLogin: boolean }>;
+  setShortcuts: (shortcuts: { toggleViewShortcut?: string; quickAskShortcut?: string }) => Promise<{
+    toggleViewShortcut: string;
+    quickAskShortcut: string;
+    shortcutStatus: ShortcutRegistrationStatus;
+  }>;
   selectStartDirectory: () => Promise<string[]>;
   setStartDirectory: (directory: string) => Promise<{ startDirectory: string }>;
   setExecutableNickname: (
@@ -250,6 +368,15 @@ export interface CapriSettingsAPI {
   selectExecutables: () => Promise<string[]>;
   setSoftwarePaths: (paths: string[]) => Promise<string[]>;
   setSpeechEnabled: (enabled: boolean) => Promise<{ speechEnabled: boolean }>;
+  setProactive: (options: {
+    proactiveEnabled?: boolean;
+    proactiveFrequency?: ProactiveFrequency;
+    proactiveSource?: ProactiveSource;
+  }) => Promise<{
+    proactiveEnabled: boolean;
+    proactiveFrequency: ProactiveFrequency;
+    proactiveSource: ProactiveSource;
+  }>;
   setTimeZone: (timeZone: string) => Promise<RendererSettings>;
 }
 

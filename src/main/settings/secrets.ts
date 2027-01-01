@@ -6,12 +6,18 @@ export interface SafeStorageBackend {
   decryptString: (encrypted: Buffer) => string;
 }
 
-export const SECRET_KEYS: readonly SecretKeyName[] = ['groqApiKey', 'braveApiKey', 'fishApiKey'];
+export const SECRET_KEYS: readonly SecretKeyName[] = [
+  'groqApiKey',
+  'braveApiKey',
+  'fishApiKey',
+  'inviteCode',
+];
 
 const ENV_VAR_BY_SECRET: Record<SecretKeyName, string> = {
   groqApiKey: 'GROQ_API_KEY',
   braveApiKey: 'BRAVE_API_KEY',
   fishApiKey: 'FISH_AUDIO_API_KEY',
+  inviteCode: 'CAPRICORN_INVITE_CODE',
 };
 
 function getDefaultSafeStorage(): SafeStorageBackend | null {

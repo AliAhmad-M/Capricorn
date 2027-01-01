@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 
 import { DEFAULT_TTS_MODEL, DEFAULT_TTS_VOICE, TTS_SAMPLE_RATE } from '../../shared/constants';
 import type { AppSettings } from '../../shared/types';
+import { resolveProxyAccess, toWebSocketUrl } from '../settings/proxy';
 import { normalizeModelList } from '../settings/store';
 
 const FISH_WS_URL = 'wss://api.fish.audio/v1/tts/live';
@@ -12,6 +13,15 @@ export interface TtsStreamSession {
   end: () => void;
   cancel: () => void;
   done: Promise<void>;
+}
+
+export function cleanTextForSpeech(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[*_~#>]/g, '')
+    .replace(/\s+/g, ' ');
 }
 
 export function getTtsModels(settings: Partial<AppSettings> = {}): string[] {
@@ -38,13 +48,14 @@ export async function textToSpeech(
 ): Promise<Buffer> {
   const apiKey =
     (settings.fishApiKey?.trim() ?? '') || (process.env['FISH_AUDIO_API_KEY']?.trim() ?? '');
+  const proxy = apiKey ? null : resolveProxyAccess(settings);
   const voiceId =
     (settings.fishVoiceId?.trim() ?? '') ||
     (process.env['FISH_AUDIO_VOICE_ID']?.trim() ?? '') ||
     DEFAULT_TTS_VOICE;
 
-  if (!apiKey) {
-    throw new Error('Set a Fish Audio API key in Settings or .env.');
+  if (!apiKey && !proxy) {
+    throw new Error('Set a Fish Audio API key or friend invite code in Settings.');
   }
 
   if (!voiceId) {
@@ -57,18 +68,23 @@ export async function textToSpeech(
 
   const models = getTtsModels(settings);
   let lastError: Error | null = null;
+  const endpoint = proxy ? `${proxy.proxyUrl}/v1/fish/tts` : 'https://api.fish.audio/v1/tts';
 
   for (let index = 0; index < models.length; index++) {
     const model = models[index]!;
 
     try {
-      const response = await fetch('https://api.fish.audio/v1/tts', {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        model,
+        ...(proxy
+          ? { 'X-Capricorn-Invite': proxy.inviteCode }
+          : { Authorization: `Bearer ${apiKey}` }),
+      };
+
+      const response = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          model,
-        },
+        headers,
         body: JSON.stringify({
           text: text.trim(),
           reference_id: voiceId,
@@ -104,14 +120,15 @@ export function textToSpeechStream(
 ): TtsStreamSession {
   const apiKey =
     (settings.fishApiKey?.trim() ?? '') || (process.env['FISH_AUDIO_API_KEY']?.trim() ?? '');
+  const proxy = apiKey ? null : resolveProxyAccess(settings);
   const voiceId =
     (settings.fishVoiceId?.trim() ?? '') ||
     (process.env['FISH_AUDIO_VOICE_ID']?.trim() ?? '') ||
     DEFAULT_TTS_VOICE;
   const models = getTtsModels(settings);
 
-  if (!apiKey) {
-    throw new Error('Set a Fish Audio API key in Settings or .env.');
+  if (!apiKey && !proxy) {
+    throw new Error('Set a Fish Audio API key or friend invite code in Settings.');
   }
 
   const textChunks: string[] = [];
@@ -143,9 +160,11 @@ export function textToSpeechStream(
 
   const connect = (index: number) => {
     const model = models[index]!;
-    const socket = new WebSocket(FISH_WS_URL, {
-      headers: { Authorization: `Bearer ${apiKey}`, model },
-    });
+    const wsUrl = proxy ? `${toWebSocketUrl(proxy.proxyUrl)}/v1/fish/tts/live` : FISH_WS_URL;
+    const headers: Record<string, string> = proxy
+      ? { 'X-Capricorn-Invite': proxy.inviteCode, model }
+      : { Authorization: `Bearer ${apiKey}`, model };
+    const socket = new WebSocket(wsUrl, { headers });
     const attempt = {
       socket,
       isOpen: false,

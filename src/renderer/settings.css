@@ -991,3 +991,90 @@
     flex: 1 1 100%;
   }
 }
+
+/* ── Global Shortcut Recorder ────────────────────────────────────────────── */
+
+.cfg-shortcut-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cfg-shortcut-btn {
+  min-width: 140px;
+  height: 34px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition:
+    border-color 0.16s,
+    color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
+}
+
+.cfg-shortcut-btn:hover:not(:disabled) {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.cfg-shortcut-btn.is-recording {
+  border-color: var(--yellow);
+  color: var(--yellow);
+  background: rgba(252, 238, 10, 0.1);
+  box-shadow: 0 0 12px rgba(252, 238, 10, 0.22);
+}
+
+.cfg-shortcut-reset {
+  height: 34px;
+  padding: 0 10px;
+}
+
+/* ── Segmented Controls (Proactive Banter) ───────────────────────────────── */
+
+.cfg-seg-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.cfg-seg-btn {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--steel);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.cfg-seg-btn:hover:not(:disabled) {
+  color: #fff;
+  border-color: rgba(0, 240, 255, 0.45);
+}
+
+.cfg-seg-btn.is-active {
+  color: #061014;
+  background: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.cfg-seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

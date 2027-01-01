@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
-import type { CapriState, RendererSettings, ToolUsage, TranscriptEntry } from '../../shared/types';
+import type {
+  CapriState,
+  ConfirmationDecision,
+  ConfirmationRequest,
+  RendererSettings,
+  TranscriptEntry,
+} from '../../shared/types';
 import { CapriStreamPlayer } from '../audio/streamPlayer';
 import { ChatPanel } from './ChatPanel';
 import { Loader } from './Loader';
 import { Portrait } from './Portrait';
+import { QuickAsk } from './QuickAsk';
 import { SettingsPage } from './SettingsPage';
+import type { ToolActivityItem } from './ToolActivityList';
 
 const REVEAL_CONFIG = {
-  EUREKA_MS: 900,
+  EUREKA_MS: 450,
   TYPE_MS: 16,
   SPEECH_TIMEOUT_MS: 180_000,
   SPEECH_CHARS_PER_SEC: 15,
@@ -28,19 +36,27 @@ export function App() {
   const [settings, setSettings] = useState<RendererSettings | null>(null);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [streamingText, setStreamingText] = useState<string | null>(null);
-  const [activeTools, setActiveTools] = useState<ToolUsage[]>([]);
+  const [toolActivities, setToolActivities] = useState<ToolActivityItem[]>([]);
+  const [confirmations, setConfirmations] = useState<ConfirmationRequest[]>([]);
+  const [proactiveSpeech, setProactiveSpeech] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
 
   const playerRef = useRef<CapriStreamPlayer | null>(null);
   playerRef.current ??= new CapriStreamPlayer();
 
   const localRunRef = useRef(false);
+  const activeRunIdRef = useRef(0);
+  const proactiveTurnIdRef = useRef<number | null>(null);
+  const proactiveSpeechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const proactiveStateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stateRef = useRef<CapriState>('idle');
   const speechEnabledRef = useRef(true);
   const historyOpenRef = useRef(false);
+  const busyRef = useRef(false);
   stateRef.current = capriState;
   speechEnabledRef.current = speechEnabled;
   historyOpenRef.current = historyOpen;
+  busyRef.current = busy;
 
   const speechRef = useRef({
     pending: false,
@@ -53,6 +69,7 @@ export function App() {
     shown: 0,
     complete: false,
     noAudio: false,
+    aborted: false,
   });
 
   const wakeRevealRef = useRef<(() => void) | null>(null);
@@ -64,9 +81,20 @@ export function App() {
     if (broadcast) window.capriWindow?.sendState(next);
   }, []);
 
-  // Sync body dataset attributes
+  // Sync body dataset attributes & notify main once SettingsPage has painted
   useEffect(() => {
     document.body.dataset['view'] = settingsOpen ? 'settings' : INITIAL_VIEW;
+    if (!settingsOpen) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        window.capriWindow?.notifySettingsReady();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, [settingsOpen]);
 
   useEffect(() => {
@@ -80,8 +108,7 @@ export function App() {
       const loaded = await api.get();
       setSettings(loaded);
       setSpeechEnabled(loaded.speechEnabled !== false);
-      if (loaded.hasGroqApiKey && INITIAL_VIEW === 'full') {
-        // Non-blocking background warmup
+      if (loaded.hasBrainAccess && INITIAL_VIEW === 'full') {
         void window.capri?.warmup().catch(() => false);
       }
     } catch (error) {
@@ -96,8 +123,14 @@ export function App() {
   const finishSpeech = useCallback(() => {
     speechRef.current.pending = false;
     revealRef.current.noAudio = true;
+    if (!localRunRef.current && proactiveTurnIdRef.current !== null) {
+      proactiveTurnIdRef.current = null;
+      if (stateRef.current === 'respond') {
+        updateState('idle', false);
+      }
+    }
     wakeRevealRef.current?.();
-  }, []);
+  }, [updateState]);
 
   useEffect(() => {
     const player = playerRef.current!;
@@ -107,6 +140,38 @@ export function App() {
       player.stop();
     };
   }, [finishSpeech]);
+
+  const handleCancel = useCallback(() => {
+    activeRunIdRef.current += 1;
+    window.capri?.cancel();
+    playerRef.current?.stop();
+    speechRef.current.pending = false;
+    speechRef.current.turnId = null;
+    revealRef.current.aborted = true;
+    revealRef.current.complete = true;
+    revealRef.current.noAudio = true;
+    wakeRevealRef.current?.();
+
+    const partial = revealRef.current.text.slice(0, revealRef.current.shown).trim();
+    setStreamingText(null);
+    if (partial) {
+      setTranscript(prev => {
+        const last = prev[prev.length - 1];
+        if (last?.who === 'capri' && last.text === partial) return prev;
+        return [...prev, { who: 'capri', text: partial }];
+      });
+    }
+    setToolActivities([]);
+    setConfirmations([]);
+    localRunRef.current = false;
+    setBusy(false);
+    updateState('idle');
+  }, [updateState]);
+
+  const handleRespondConfirmation = useCallback((id: string, decision: ConfirmationDecision) => {
+    setConfirmations(prev => prev.filter(req => req.id !== id));
+    window.capri?.respondConfirmation(id, decision);
+  }, []);
 
   // Wire cross-window IPC listeners with clean unmount teardown
   useEffect(() => {
@@ -118,7 +183,9 @@ export function App() {
     if (capri) {
       cleanups.push(
         capri.onAudioStart(({ turnId, sampleRate }) => {
-          if (!localRunRef.current || turnId < speechRef.current.latestTurnId) return;
+          const isProactive = !localRunRef.current && proactiveTurnIdRef.current === turnId;
+          if (!localRunRef.current && !isProactive) return;
+          if (turnId < speechRef.current.latestTurnId) return;
           if (speechRef.current.turnId !== null && turnId < speechRef.current.turnId) return;
           speechRef.current.latestTurnId = turnId;
           speechRef.current.turnId = turnId;
@@ -138,6 +205,38 @@ export function App() {
           player.stop();
           finishSpeech();
         }),
+        capri.onProactive(({ turnId, text, showBubble }) => {
+          if (localRunRef.current || busyRef.current) return;
+          proactiveTurnIdRef.current = turnId;
+          if (showBubble !== false) {
+            setProactiveSpeech(text);
+            if (proactiveSpeechTimerRef.current) clearTimeout(proactiveSpeechTimerRef.current);
+            const displayMs = Math.min(10_000, Math.max(5_500, text.length * 75));
+            proactiveSpeechTimerRef.current = setTimeout(() => {
+              setProactiveSpeech(null);
+              proactiveSpeechTimerRef.current = null;
+            }, displayMs);
+          } else {
+            if (proactiveSpeechTimerRef.current) {
+              clearTimeout(proactiveSpeechTimerRef.current);
+              proactiveSpeechTimerRef.current = null;
+            }
+            setProactiveSpeech(null);
+          }
+
+          updateState('respond', false);
+          if (proactiveStateTimerRef.current) clearTimeout(proactiveStateTimerRef.current);
+          proactiveStateTimerRef.current = setTimeout(() => {
+            proactiveStateTimerRef.current = null;
+            if (
+              !localRunRef.current &&
+              !speechRef.current.pending &&
+              stateRef.current === 'respond'
+            ) {
+              updateState('idle', false);
+            }
+          }, 2600);
+        }),
         capri.onTextDelta(({ turnId, text }) => {
           if (
             !localRunRef.current ||
@@ -152,6 +251,14 @@ export function App() {
           revealRef.current.text = text;
           if (stateRef.current === 'think' && text.trim()) updateState('eureka');
           wakeRevealRef.current?.();
+        }),
+        capri.onConfirmRequest(request => {
+          setConfirmations(prev =>
+            prev.some(item => item.id === request.id) ? prev : [...prev, request]
+          );
+        }),
+        capri.onConfirmResolved(({ id }) => {
+          setConfirmations(prev => prev.filter(item => item.id !== id));
         })
       );
     }
@@ -162,18 +269,41 @@ export function App() {
           setBooted(true);
           setHistoryOpen(false);
           setSettingsOpen(true);
+          void refreshSettings();
         }),
         winApi.onSettingsClose(() => setSettingsOpen(false)),
         winApi.onToolUsage(toolUsage => {
-          setActiveTools(prev => {
-            const filtered = prev.filter(item => item.id !== toolUsage.id);
-            return toolUsage.active ? [...filtered, toolUsage] : filtered;
+          setToolActivities(prev => {
+            const now = performance.now();
+            const existing = prev.find(item => item.id === toolUsage.id);
+            if (toolUsage.active) {
+              if (existing) return prev;
+              const next: ToolActivityItem = {
+                id: toolUsage.id,
+                label: toolUsage.label,
+                status: 'running',
+                startedAt: now,
+                ...(toolUsage.toolName ? { toolName: toolUsage.toolName } : {}),
+              };
+              return [...prev, next];
+            }
+            if (!existing) return prev;
+            return prev.map(item =>
+              item.id === toolUsage.id
+                ? {
+                    ...item,
+                    status: toolUsage.ok === false ? 'error' : 'done',
+                    durationMs: Math.max(1, now - item.startedAt),
+                  }
+                : item
+            );
           });
         }),
         winApi.onState(nextState => {
           if (localRunRef.current) return;
           updateState(nextState, false);
           setBusy(nextState !== 'idle');
+          if (nextState === 'idle') setToolActivities([]);
         }),
         winApi.onSync(items => {
           if (localRunRef.current) return;
@@ -186,14 +316,24 @@ export function App() {
             if (speechRef.current.pending) finishSpeech();
           }
         }),
+        winApi.onChatVisibility(open => {
+          if (open) {
+            if (proactiveSpeechTimerRef.current) {
+              clearTimeout(proactiveSpeechTimerRef.current);
+              proactiveSpeechTimerRef.current = null;
+            }
+            setProactiveSpeech(null);
+          }
+        }),
         winApi.onFocus(() => setFocusTrigger(t => t + 1))
       );
     }
 
-    if (INITIAL_VIEW === 'chat') {
+    if (INITIAL_VIEW === 'chat' || INITIAL_VIEW === 'full') {
       const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape' && !historyOpenRef.current) {
-          winApi?.closeChat();
+        if (event.key === 'Escape' && busyRef.current && !historyOpenRef.current) {
+          event.preventDefault();
+          handleCancel();
         }
       };
       document.addEventListener('keydown', onKeyDown);
@@ -202,8 +342,10 @@ export function App() {
 
     return () => {
       for (const cleanup of cleanups) cleanup();
+      if (proactiveSpeechTimerRef.current) clearTimeout(proactiveSpeechTimerRef.current);
+      if (proactiveStateTimerRef.current) clearTimeout(proactiveStateTimerRef.current);
     };
-  }, [finishSpeech, updateState]);
+  }, [finishSpeech, handleCancel, refreshSettings, updateState]);
 
   const runReveal = useCallback((): Promise<void> => {
     const player = playerRef.current!;
@@ -230,11 +372,17 @@ export function App() {
         if (settled) return;
         frameTimer = null;
 
+        const rev = revealRef.current;
+        if (rev.aborted) {
+          cleanup();
+          resolve();
+          return;
+        }
+
         const now = performance.now();
         const dt = now - last;
         last = now;
 
-        const rev = revealRef.current;
         const length = rev.text.length;
         let target = rev.shown;
 
@@ -287,11 +435,13 @@ export function App() {
   const handleSend = useCallback(
     async (rawQuery: string) => {
       const query = rawQuery.trim();
-      if (!query || busy) return;
+      if (!query || busyRef.current) return;
 
+      const runId = ++activeRunIdRef.current;
       const player = playerRef.current!;
       localRunRef.current = true;
       setBusy(true);
+      setToolActivities([]);
       setTranscript(prev => [...prev, { who: 'you', text: query }]);
 
       revealRef.current = {
@@ -299,6 +449,7 @@ export function App() {
         shown: 0,
         complete: false,
         noAudio: !speechEnabledRef.current,
+        aborted: false,
       };
       speechRef.current.pending = false;
       speechRef.current.turnId = null;
@@ -307,6 +458,7 @@ export function App() {
       setStreamingText(null);
       const revealed = runReveal();
       let responseText = '';
+      let cancelled = false;
       updateState('think');
 
       try {
@@ -314,15 +466,21 @@ export function App() {
           ? await window.capri.ask(query, { speak: true })
           : { text: `Demo mode. You asked: "${query}".`, turnId: 0 };
         responseText = result.text ?? '';
+        cancelled = result.cancelled === true;
       } catch (error) {
         console.error('Assistant request failed in the chat window:', error);
-        responseText = 'Ugh, something went sideways on my end. Give it another shot, choom.';
+        responseText = 'Huh, something went sideways on my end. Come on, try that again!';
         revealRef.current.noAudio = true;
+      }
+
+      if (activeRunIdRef.current !== runId || cancelled) {
+        return;
       }
 
       if (!speechRef.current.pending && revealRef.current.shown === 0) {
         updateState('eureka');
         await sleep(REVEAL_CONFIG.EUREKA_MS);
+        if (activeRunIdRef.current !== runId) return;
       }
 
       revealRef.current.text = responseText;
@@ -331,14 +489,16 @@ export function App() {
       wakeRevealRef.current?.();
 
       await revealed;
+      if (activeRunIdRef.current !== runId) return;
 
       setStreamingText(null);
+      setToolActivities([]);
       setTranscript(prev => [...prev, { who: 'capri', text: responseText }]);
       updateState('idle');
       localRunRef.current = false;
       setBusy(false);
     },
-    [busy, runReveal, updateState]
+    [runReveal, updateState]
   );
 
   const handleToggleSpeech = useCallback(async () => {
@@ -356,7 +516,8 @@ export function App() {
   const handleNewChat = useCallback(async () => {
     if (busy || stateRef.current !== 'idle') return;
     playerRef.current?.stop();
-    setActiveTools([]);
+    setToolActivities([]);
+    setConfirmations([]);
     setStreamingText(null);
     await window.capri?.newChat();
     setTranscript([]);
@@ -374,13 +535,52 @@ export function App() {
     [refreshSettings]
   );
 
+  const handleQuickSaveInviteCode = useCallback(
+    async (inviteCode: string, proxyUrl?: string) => {
+      const api = window.capriSettings;
+      if (!api) return;
+      const result = await api.setProxyAccess({
+        inviteCode,
+        ...(proxyUrl !== undefined ? { proxyUrl } : {}),
+      });
+      if (result.quota && !result.quota.valid) {
+        // Clear invalid code so the user can retry cleanly
+        await api.setProxyAccess({ inviteCode: '' });
+        const errMsg =
+          result.quota.error && result.quota.error.length > 0
+            ? result.quota.error
+            : 'That invite code is not valid.';
+        throw new Error(errMsg);
+      }
+      await refreshSettings();
+    },
+    [refreshSettings]
+  );
+
   const handleLoaderComplete = useCallback(() => {
     setBooted(true);
     setFocusTrigger(t => t + 1);
-    if (settings?.startInMini && INITIAL_VIEW === 'full') {
-      window.capriWindow?.showPortrait();
-    }
-  }, [settings?.startInMini]);
+  }, []);
+
+  if (INITIAL_VIEW === 'quick-ask') {
+    return (
+      <QuickAsk
+        state={capriState}
+        busy={busy}
+        speechEnabled={speechEnabled}
+        transcript={transcript}
+        streamingText={streamingText}
+        toolActivities={toolActivities}
+        confirmations={confirmations}
+        focusTrigger={focusTrigger}
+        onToggleSpeech={handleToggleSpeech}
+        onSend={handleSend}
+        onCancel={handleCancel}
+        onRespondConfirmation={handleRespondConfirmation}
+        onBusyOverride={setBusy}
+      />
+    );
+  }
 
   return (
     <>
@@ -398,6 +598,11 @@ export function App() {
             view={INITIAL_VIEW}
             state={capriState}
             speechEnabled={speechEnabled}
+            proactiveSpeech={proactiveSpeech}
+            onProactiveBubbleClick={() => {
+              setProactiveSpeech(null);
+              window.capriWindow?.toggleChat();
+            }}
             onToggleSpeech={handleToggleSpeech}
           />
           <ChatPanel
@@ -406,25 +611,32 @@ export function App() {
             busy={busy}
             transcript={transcript}
             streamingText={streamingText}
-            activeTools={activeTools}
-            hasGroqApiKey={settings ? settings.hasGroqApiKey : true}
+            toolActivities={toolActivities}
+            confirmations={confirmations}
+            hasBrainAccess={settings ? settings.hasBrainAccess : true}
+            defaultProxyUrl={settings?.effectiveProxyUrl ?? settings?.defaultProxyUrl ?? ''}
             historyOpen={historyOpen}
             onHistoryOpenChange={setHistoryOpen}
             onSend={handleSend}
+            onCancel={handleCancel}
+            onRespondConfirmation={handleRespondConfirmation}
             onNewChat={handleNewChat}
             onSessionOpened={entries => {
               playerRef.current?.stop();
-              setActiveTools([]);
+              setToolActivities([]);
+              setConfirmations([]);
               setStreamingText(null);
               setTranscript(entries);
             }}
             onActiveCleared={() => {
               playerRef.current?.stop();
-              setActiveTools([]);
+              setToolActivities([]);
+              setConfirmations([]);
               setStreamingText(null);
               setTranscript([]);
             }}
             onQuickSaveApiKey={handleQuickSaveApiKey}
+            onQuickSaveInviteCode={handleQuickSaveInviteCode}
             onOpenSettings={() => {
               setHistoryOpen(false);
               if (INITIAL_VIEW === 'chat' && window.capriWindow) {

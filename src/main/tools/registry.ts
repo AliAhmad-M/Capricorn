@@ -6,7 +6,7 @@ import { datetimeTools } from './datetime';
 import { fileTools } from './files';
 import { historyTools } from './history';
 import { systemTools } from './system';
-import type { ToolSpec } from './types';
+import type { ToolConfirmFn, ToolContext, ToolSpec } from './types';
 import { webTools } from './web';
 
 export class ToolRegistry {
@@ -43,7 +43,8 @@ export class ToolRegistry {
 
   async executeCall(
     toolCall: { function: { name: string; arguments: string } },
-    settings: Partial<AppSettings> = {}
+    settings: Partial<AppSettings> = {},
+    options: { signal?: AbortSignal; confirm?: ToolConfirmFn } = {}
   ): Promise<ToolResult> {
     const name = toolCall.function.name;
     const spec = this.tools.get(name);
@@ -61,7 +62,12 @@ export class ToolRegistry {
         return { ok: false, error: 'Tool arguments must be a JSON object.' };
       }
 
-      const result = await spec.execute(parsedArgs as Record<string, unknown>, { settings });
+      const context: ToolContext = {
+        settings,
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.confirm ? { confirm: options.confirm } : {}),
+      };
+      const result = await spec.execute(parsedArgs as Record<string, unknown>, context);
       return { ok: true, result };
     } catch (error) {
       return {

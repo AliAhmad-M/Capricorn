@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import type { RendererSettings } from '../../shared/types';
+import { DEFAULT_QUICK_ASK_SHORTCUT, DEFAULT_TOGGLE_SHORTCUT } from '../../shared/constants';
+import type {
+  InviteQuotaStatus,
+  ProactiveFrequency,
+  ProactiveSource,
+  RendererSettings,
+} from '../../shared/types';
 import { DirectoryPathsSection } from './DirectoryPathsSection';
 import { ModelListEditor } from './ModelListEditor';
 import { SecretKeyField } from './SecretKeyField';
+import { ShortcutField } from './ShortcutField';
 import { TimezoneSelect } from './TimezoneSelect';
 import { ToggleSwitch } from './ToggleSwitch';
 
@@ -105,9 +112,27 @@ export function SettingsPage({
   } | null>(null);
   const [requireStartErr, setRequireStartErr] = useState('');
   const [startInMiniErr, setStartInMiniErr] = useState('');
+  const [minimizeToTrayErr, setMinimizeToTrayErr] = useState('');
+  const [launchAtLoginErr, setLaunchAtLoginErr] = useState('');
+  const [proactiveErr, setProactiveErr] = useState('');
+  const [proactiveTestMsg, setProactiveTestMsg] = useState<{
+    text: string;
+    kind: 'ok' | 'error';
+  } | null>(null);
+  const [proactiveTesting, setProactiveTesting] = useState(false);
   const [speechErr, setSpeechErr] = useState('');
   const [fishVoiceId, setFishVoiceId] = useState(settings?.fishVoiceId ?? '');
   const [fishVoiceFeedback, setFishVoiceFeedback] = useState<{
+    text: string;
+    kind: 'ok' | 'error';
+  } | null>(null);
+  const [proxyUrl, setProxyUrl] = useState(settings?.proxyUrl ?? '');
+  const [proxyUrlFeedback, setProxyUrlFeedback] = useState<{
+    text: string;
+    kind: 'ok' | 'error';
+  } | null>(null);
+  const [checkingQuota, setCheckingQuota] = useState(false);
+  const [quotaFeedback, setQuotaFeedback] = useState<{
     text: string;
     kind: 'ok' | 'error';
   } | null>(null);
@@ -119,7 +144,8 @@ export function SettingsPage({
   useEffect(() => {
     setUserName(settings?.userName ?? '');
     setFishVoiceId(settings?.fishVoiceId ?? '');
-  }, [settings?.userName, settings?.fishVoiceId]);
+    setProxyUrl(settings?.proxyUrl ?? '');
+  }, [settings?.userName, settings?.fishVoiceId, settings?.proxyUrl]);
 
   // Close settings on Escape (unless typing inside an input or dropdown caught it first)
   useEffect(() => {
@@ -194,6 +220,67 @@ export function SettingsPage({
     }
   };
 
+  const toggleMinimizeToTray = async (checked: boolean) => {
+    setMinimizeToTrayErr('');
+    try {
+      const result = await api.setMinimizeToTray(checked);
+      onSettingsUpdated({ ...settings, minimizeToTray: result.minimizeToTray });
+    } catch (error) {
+      setMinimizeToTrayErr((error as Error).message || "Couldn't save setting");
+    }
+  };
+
+  const toggleLaunchAtLogin = async (checked: boolean) => {
+    setLaunchAtLoginErr('');
+    try {
+      const result = await api.setLaunchAtLogin(checked);
+      onSettingsUpdated({ ...settings, launchAtLogin: result.launchAtLogin });
+    } catch (error) {
+      setLaunchAtLoginErr((error as Error).message || "Couldn't save setting");
+    }
+  };
+
+  const updateProactive = async (patch: {
+    proactiveEnabled?: boolean;
+    proactiveFrequency?: ProactiveFrequency;
+    proactiveSource?: ProactiveSource;
+  }) => {
+    setProactiveErr('');
+    try {
+      const result = await api.setProactive(patch);
+      onSettingsUpdated({ ...settings, ...result });
+    } catch (error) {
+      setProactiveErr((error as Error).message || "Couldn't save proactive setting");
+    }
+  };
+
+  const triggerProactiveNow = async () => {
+    if (proactiveTesting || !window.capri) return;
+    setProactiveTesting(true);
+    setProactiveTestMsg(null);
+    try {
+      const res = await window.capri.triggerProactiveTest();
+      if (res.ok) {
+        setProactiveTestMsg({
+          text: res.text ? `“${res.text}”` : 'Sent!',
+          kind: 'ok',
+        });
+      } else {
+        setProactiveTestMsg({
+          text: res.error && res.error.length > 0 ? res.error : 'Busy right now',
+          kind: 'error',
+        });
+      }
+    } catch (error) {
+      setProactiveTestMsg({
+        text: (error as Error).message || 'Could not trigger line',
+        kind: 'error',
+      });
+    } finally {
+      setProactiveTesting(false);
+    }
+  };
+
   const toggleSpeechEnabled = async (checked: boolean) => {
     setSpeechErr('');
     try {
@@ -219,6 +306,67 @@ export function SettingsPage({
         text: (error as Error).message || "Couldn't save voice ID",
         kind: 'error',
       });
+    }
+  };
+
+  const formatQuotaSummary = (quota: InviteQuotaStatus): { text: string; kind: 'ok' | 'error' } => {
+    if (!quota.valid) {
+      return {
+        text: quota.error && quota.error.length > 0 ? quota.error : 'Invite code is not active.',
+        kind: 'error',
+      };
+    }
+    const label = quota.label ? `${quota.label} · ` : '';
+    const r = quota.remaining;
+    const l = quota.limits;
+    if (r && l) {
+      return {
+        text: `${label}Chat ${r.chat}/${l.chat} · TTS ${r.tts}/${l.tts} · Voice ${r.stt}/${l.stt} left today`,
+        kind: 'ok',
+      };
+    }
+    return { text: `${label}Invite active`, kind: 'ok' };
+  };
+
+  const saveProxyUrl = async (value: string) => {
+    setProxyUrlFeedback(null);
+    try {
+      const result = await api.setProxyAccess({ proxyUrl: value.trim() });
+      onSettingsUpdated({
+        ...settings,
+        proxyUrl: result.proxyUrl,
+        effectiveProxyUrl: result.effectiveProxyUrl,
+        hasBrainAccess: result.hasBrainAccess,
+      });
+      setProxyUrl(result.proxyUrl);
+      setProxyUrlFeedback({
+        text: result.proxyUrl ? 'Proxy URL saved' : 'Using default proxy URL',
+        kind: 'ok',
+      });
+      if (result.quota) setQuotaFeedback(formatQuotaSummary(result.quota));
+      setTimeout(() => setProxyUrlFeedback(null), 2200);
+    } catch (error) {
+      setProxyUrlFeedback({
+        text: (error as Error).message || "Couldn't save proxy URL",
+        kind: 'error',
+      });
+    }
+  };
+
+  const checkInviteQuota = async () => {
+    if (checkingQuota) return;
+    setCheckingQuota(true);
+    setQuotaFeedback(null);
+    try {
+      const status = await api.checkInviteStatus();
+      setQuotaFeedback(formatQuotaSummary(status));
+    } catch (error) {
+      setQuotaFeedback({
+        text: (error as Error).message || 'Could not check invite status',
+        kind: 'error',
+      });
+    } finally {
+      setCheckingQuota(false);
     }
   };
 
@@ -270,7 +418,7 @@ export function SettingsPage({
             <nav class="cfg-nav" role="tablist" aria-orientation="vertical">
               {TABS.map(tab => {
                 const isActive = tab.id === activeTab;
-                const showSetupBadge = tab.id === 'ai' && !settings.hasGroqApiKey;
+                const showSetupBadge = tab.id === 'ai' && !settings.hasBrainAccess;
 
                 return (
                   <button
@@ -393,6 +541,24 @@ export function SettingsPage({
                   <div class="cfg-card">
                     <h3 class="cfg-card-title">Startup &amp; Window</h3>
                     <ToggleSwitch
+                      id="minimize-to-tray"
+                      label="Keep running in system tray"
+                      description="Minimize to the Windows system tray when closing the window instead of quitting."
+                      checked={settings.minimizeToTray}
+                      status={minimizeToTrayErr}
+                      onChange={checked => void toggleMinimizeToTray(checked)}
+                    />
+                    <div class="cfg-divider" />
+                    <ToggleSwitch
+                      id="launch-at-login"
+                      label="Launch on Windows startup"
+                      description="Start Capricorn automatically when you sign in to Windows."
+                      checked={settings.launchAtLogin}
+                      status={launchAtLoginErr}
+                      onChange={checked => void toggleLaunchAtLogin(checked)}
+                    />
+                    <div class="cfg-divider" />
+                    <ToggleSwitch
                       id="start-in-mini"
                       label="Start in mini portrait view"
                       description="Launch directly into the floating desktop portrait overlay."
@@ -410,11 +576,237 @@ export function SettingsPage({
                       onChange={checked => void toggleRequireStart(checked)}
                     />
                   </div>
+
+                  <div class="cfg-card">
+                    <h3 class="cfg-card-title">Global Hotkeys</h3>
+                    <ShortcutField
+                      id="shortcut-quick-ask"
+                      label="Quick Ask overlay"
+                      description="Summon the floating Quick Ask bar over any window."
+                      value={settings.quickAskShortcut}
+                      defaultValue={DEFAULT_QUICK_ASK_SHORTCUT}
+                      registered={settings.shortcutStatus.quickAskRegistered}
+                      onSave={async accelerator => {
+                        const result = await api.setShortcuts({ quickAskShortcut: accelerator });
+                        onSettingsUpdated({ ...settings, ...result });
+                      }}
+                    />
+                    <div class="cfg-divider" />
+                    <ShortcutField
+                      id="shortcut-toggle-view"
+                      label="Toggle full / mini view"
+                      description="Switch between the full window and the floating mini portrait."
+                      value={settings.toggleViewShortcut}
+                      defaultValue={DEFAULT_TOGGLE_SHORTCUT}
+                      registered={settings.shortcutStatus.toggleViewRegistered}
+                      onSave={async accelerator => {
+                        const result = await api.setShortcuts({ toggleViewShortcut: accelerator });
+                        onSettingsUpdated({ ...settings, ...result });
+                      }}
+                    />
+                  </div>
+
+                  <div class="cfg-card">
+                    <h3 class="cfg-card-title">Proactive Banter</h3>
+                    <ToggleSwitch
+                      id="proactive-enabled"
+                      label="Let Capri speak first"
+                      description="Capri can chime in on idle, wake/unlock, late nights, high CPU/RAM, game launches, or random moments."
+                      checked={settings.proactiveEnabled}
+                      status={proactiveErr}
+                      onChange={checked => void updateProactive({ proactiveEnabled: checked })}
+                    />
+
+                    <div class="cfg-divider" />
+
+                    <div class="cfg-block">
+                      <span class="cfg-row-title">Frequency</span>
+                      <p class="cfg-row-desc">
+                        Controls cooldown and how often Capri drops in on her own.
+                      </p>
+                      <div class="cfg-seg-group" role="radiogroup" aria-label="Banter frequency">
+                        {(
+                          [
+                            ['rare', 'Rare'],
+                            ['normal', 'Normal'],
+                            ['chatty', 'Chatty'],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={settings.proactiveFrequency === value}
+                            class={`cfg-seg-btn${settings.proactiveFrequency === value ? ' is-active' : ''}`}
+                            disabled={!settings.proactiveEnabled}
+                            onClick={() => void updateProactive({ proactiveFrequency: value })}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div class="cfg-divider" />
+
+                    <div class="cfg-block">
+                      <span class="cfg-row-title">Line source</span>
+                      <p class="cfg-row-desc">
+                        Mix blends live Groq lines with instant zero-cost local lines.
+                      </p>
+                      <div class="cfg-seg-group" role="radiogroup" aria-label="Banter line source">
+                        {(
+                          [
+                            ['mix', 'Mix'],
+                            ['llm', 'LLM only'],
+                            ['local', 'Local only'],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={settings.proactiveSource === value}
+                            class={`cfg-seg-btn${settings.proactiveSource === value ? ' is-active' : ''}`}
+                            disabled={!settings.proactiveEnabled}
+                            onClick={() => void updateProactive({ proactiveSource: value })}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <div class="cfg-actions-row">
+                        <button
+                          class="cfg-btn cfg-btn--ghost"
+                          type="button"
+                          disabled={proactiveTesting}
+                          onClick={() => void triggerProactiveNow()}
+                        >
+                          {proactiveTesting ? 'Nudging...' : 'Nudge Capri now'}
+                        </button>
+                        {proactiveTestMsg && (
+                          <span
+                            class={`cfg-inline-msg cfg-inline-msg--${proactiveTestMsg.kind}`}
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {proactiveTestMsg.text}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </>
               )}
 
               {activeTab === 'ai' && (
                 <>
+                  <div class="cfg-card">
+                    <h3 class="cfg-card-title">Friend Invite Access</h3>
+                    <div class="cfg-block">
+                      <label class="cfg-row-title" for="proxy-url">
+                        Proxy URL
+                      </label>
+                      <p class="cfg-row-desc">
+                        Shared Capricorn proxy server. Used automatically when you enter an invite
+                        code instead of your own API keys.
+                      </p>
+                      <input
+                        id="proxy-url"
+                        class="cfg-input"
+                        type="url"
+                        autocomplete="off"
+                        spellcheck={false}
+                        placeholder={
+                          settings.defaultProxyUrl || 'https://capricorn-proxy.yourname.workers.dev'
+                        }
+                        maxLength={512}
+                        value={proxyUrl}
+                        onInput={e => {
+                          setProxyUrl((e.target as HTMLInputElement).value);
+                          setProxyUrlFeedback(null);
+                        }}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void saveProxyUrl(proxyUrl);
+                          }
+                        }}
+                      />
+                      <div class="cfg-actions-row">
+                        <button
+                          class="cfg-btn cfg-btn--primary"
+                          type="button"
+                          disabled={proxyUrl.trim() === settings.proxyUrl}
+                          onClick={() => void saveProxyUrl(proxyUrl)}
+                        >
+                          Save
+                        </button>
+                        {settings.proxyUrl && (
+                          <button
+                            class="cfg-btn cfg-btn--ghost"
+                            type="button"
+                            onClick={() => void saveProxyUrl('')}
+                          >
+                            Clear
+                          </button>
+                        )}
+                        {proxyUrlFeedback && (
+                          <span
+                            class={`cfg-inline-msg cfg-inline-msg--${proxyUrlFeedback.kind}`}
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {proxyUrlFeedback.text}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div class="cfg-divider" />
+
+                    <SecretKeyField
+                      id="invite-code"
+                      label="Friend invite code"
+                      description="Use a limited shared test quota without setting up Groq, Fish Audio, or Brave keys."
+                      optional
+                      placeholder="CAPRI-XXXX-XXXX"
+                      status={settings.inviteCodeStatus}
+                      onSave={async code => {
+                        const res = await api.setProxyAccess({ inviteCode: code });
+                        if (res.quota) setQuotaFeedback(formatQuotaSummary(res.quota));
+                        await onRefreshSettings();
+                      }}
+                      onClear={async () => {
+                        await api.setProxyAccess({ inviteCode: '' });
+                        setQuotaFeedback(null);
+                        await onRefreshSettings();
+                      }}
+                    />
+
+                    <div class="cfg-actions-row">
+                      <button
+                        class="cfg-btn cfg-btn--ghost"
+                        type="button"
+                        disabled={
+                          checkingQuota || !settings.hasInviteCode || !settings.effectiveProxyUrl
+                        }
+                        onClick={() => void checkInviteQuota()}
+                      >
+                        {checkingQuota ? 'Checking...' : 'Check quota'}
+                      </button>
+                      {quotaFeedback && (
+                        <span
+                          class={`cfg-inline-msg cfg-inline-msg--${quotaFeedback.kind}`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {quotaFeedback.text}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
                   <div class="cfg-card">
                     <h3 class="cfg-card-title">Groq Inference</h3>
                     <SecretKeyField

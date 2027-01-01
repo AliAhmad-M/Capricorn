@@ -3,7 +3,9 @@ import * as os from 'os';
 import * as path from 'path';
 
 import {
+  DEFAULT_QUICK_ASK_SHORTCUT,
   DEFAULT_TIME_ZONE,
+  DEFAULT_TOGGLE_SHORTCUT,
   MAX_MODEL_ID_LENGTH,
   MAX_MODEL_LIST_LENGTH,
   MAX_NICKNAME_LENGTH,
@@ -12,9 +14,13 @@ import {
 import type {
   AppSettings,
   BrainConfiguration,
+  ProactiveFrequency,
+  ProactiveSource,
   RendererSettings,
   SecretKeyName,
+  ShortcutRegistrationStatus,
 } from '../../shared/types';
+import { getDefaultProxyUrl, resolveEffectiveProxyUrl } from './proxy';
 import {
   buildSecretStatus,
   decryptSecret,
@@ -28,6 +34,7 @@ interface PersistedSettings extends Omit<AppSettings, SecretKeyName> {
   groqApiKey?: string;
   braveApiKey?: string;
   fishApiKey?: string;
+  inviteCode?: string;
 }
 
 export function createDefaultSettings(): AppSettings {
@@ -41,6 +48,10 @@ export function createDefaultSettings(): AppSettings {
     startDirectory: '',
     requireStart: false,
     startInMini: false,
+    minimizeToTray: true,
+    launchAtLogin: false,
+    toggleViewShortcut: DEFAULT_TOGGLE_SHORTCUT,
+    quickAskShortcut: DEFAULT_QUICK_ASK_SHORTCUT,
     groqApiKey: '',
     groqTextModels: [],
     groqVoiceModels: [],
@@ -48,8 +59,21 @@ export function createDefaultSettings(): AppSettings {
     fishApiKey: '',
     fishVoiceId: '',
     fishTtsModels: [],
+    proxyUrl: '',
+    inviteCode: '',
     speechEnabled: true,
+    proactiveEnabled: true,
+    proactiveFrequency: 'normal',
+    proactiveSource: 'mix',
   };
+}
+
+export function normalizeProactiveFrequency(value: unknown): ProactiveFrequency {
+  return value === 'rare' || value === 'normal' || value === 'chatty' ? value : 'normal';
+}
+
+export function normalizeProactiveSource(value: unknown): ProactiveSource {
+  return value === 'mix' || value === 'llm' || value === 'local' ? value : 'mix';
 }
 
 export function normalizeModelList(models: unknown, max = MAX_MODEL_LIST_LENGTH): string[] {
@@ -210,11 +234,12 @@ export class SettingsStore {
   }
 
   private serializeForDisk(settings: AppSettings): PersistedSettings {
-    const { groqApiKey, braveApiKey, fishApiKey, ...rest } = settings;
+    const { groqApiKey, braveApiKey, fishApiKey, inviteCode, ...rest } = settings;
     const rawSecrets: Record<SecretKeyName, string> = {
       groqApiKey,
       braveApiKey,
       fishApiKey,
+      inviteCode,
     };
 
     const persisted: PersistedSettings = { ...rest };
@@ -283,6 +308,7 @@ export class SettingsStore {
       groqApiKey: '',
       braveApiKey: '',
       fishApiKey: '',
+      inviteCode: '',
     };
 
     for (const key of SECRET_KEYS) {
@@ -322,10 +348,25 @@ export class SettingsStore {
         typeof saved['startDirectory'] === 'string' ? saved['startDirectory'].trim() : '',
       requireStart: saved['requireStart'] === true,
       startInMini: saved['startInMini'] === true,
+      minimizeToTray: saved['minimizeToTray'] !== false,
+      launchAtLogin: saved['launchAtLogin'] === true,
+      toggleViewShortcut:
+        typeof saved['toggleViewShortcut'] === 'string' && saved['toggleViewShortcut'].trim()
+          ? saved['toggleViewShortcut'].trim()
+          : DEFAULT_TOGGLE_SHORTCUT,
+      quickAskShortcut:
+        typeof saved['quickAskShortcut'] === 'string' && saved['quickAskShortcut'].trim()
+          ? saved['quickAskShortcut'].trim()
+          : DEFAULT_QUICK_ASK_SHORTCUT,
       speechEnabled: saved['speechEnabled'] !== false,
+      proactiveEnabled: saved['proactiveEnabled'] !== false,
+      proactiveFrequency: normalizeProactiveFrequency(saved['proactiveFrequency']),
+      proactiveSource: normalizeProactiveSource(saved['proactiveSource']),
       groqApiKey: resolvedSecrets.groqApiKey,
       braveApiKey: resolvedSecrets.braveApiKey,
       fishApiKey: resolvedSecrets.fishApiKey,
+      inviteCode: resolvedSecrets.inviteCode,
+      proxyUrl: typeof saved['proxyUrl'] === 'string' ? saved['proxyUrl'].trim() : '',
       fishVoiceId: typeof saved['fishVoiceId'] === 'string' ? saved['fishVoiceId'].trim() : '',
       fishTtsModels: normalizeModelList(saved['fishTtsModels']),
       groqTextModels: normalizeModelList(
@@ -343,11 +384,18 @@ export class SettingsStore {
     return this.get();
   }
 
-  toRendererSettings(brainConfig: BrainConfiguration): RendererSettings {
+  toRendererSettings(
+    brainConfig: BrainConfiguration,
+    shortcutStatus: ShortcutRegistrationStatus = {
+      toggleViewRegistered: true,
+      quickAskRegistered: true,
+    }
+  ): RendererSettings {
     const {
       groqApiKey,
       braveApiKey,
       fishApiKey,
+      inviteCode,
       groqModel: _groqModel,
       fishModel: _fishModel,
       ...safe
@@ -356,17 +404,29 @@ export class SettingsStore {
     const groqApiKeyStatus = buildSecretStatus('groqApiKey', groqApiKey, this.env);
     const braveApiKeyStatus = buildSecretStatus('braveApiKey', braveApiKey, this.env);
     const fishApiKeyStatus = buildSecretStatus('fishApiKey', fishApiKey, this.env);
+    const inviteCodeStatus = buildSecretStatus('inviteCode', inviteCode, this.env);
+    const defaultProxyUrl = getDefaultProxyUrl(this.env);
+    const effectiveProxyUrl = resolveEffectiveProxyUrl(this.settings, this.env);
+    const hasInviteCode = inviteCodeStatus.configured;
+    const hasBrainAccess =
+      groqApiKeyStatus.configured || (hasInviteCode && Boolean(effectiveProxyUrl));
 
     return {
       ...safe,
       defaultStartDirectory: this.getHomeDirectory(),
+      defaultProxyUrl,
+      effectiveProxyUrl,
       ...brainConfig,
       hasGroqApiKey: groqApiKeyStatus.configured,
       hasBraveApiKey: braveApiKeyStatus.configured,
       hasFishApiKey: fishApiKeyStatus.configured,
+      hasInviteCode,
+      hasBrainAccess,
       groqApiKeyStatus,
       braveApiKeyStatus,
       fishApiKeyStatus,
+      inviteCodeStatus,
+      shortcutStatus,
     };
   }
 }

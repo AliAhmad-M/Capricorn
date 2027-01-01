@@ -1,11 +1,20 @@
 import type { ChatCompletionTool } from 'groq-sdk/resources/chat/completions.js';
 
-import type { AppSettings } from '../../shared/types';
+import type { AppSettings, ConfirmationRisk } from '../../shared/types';
 
 export type ToolRiskLevel = 'read' | 'launch' | 'write' | 'destructive';
 
+export type ToolConfirmFn = (params: {
+  toolName: string;
+  title: string;
+  detail: string;
+  risk: ConfirmationRisk;
+}) => Promise<boolean>;
+
 export interface ToolContext {
   settings: Partial<AppSettings>;
+  signal?: AbortSignal;
+  confirm?: ToolConfirmFn;
 }
 
 export interface ToolSpec {

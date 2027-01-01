@@ -9,6 +9,7 @@ export const TTS_SAMPLE_RATE = 44100;
 export const MAX_MODEL_LIST_LENGTH = 3;
 export const MAX_MODEL_ID_LENGTH = 200;
 export const MAX_API_KEY_LENGTH = 512;
+export const MAX_PROXY_URL_LENGTH = 512;
 export const MAX_USER_NAME_LENGTH = 60;
 export const MAX_NICKNAME_LENGTH = 60;
 
@@ -19,8 +20,11 @@ export const PORTRAIT_WINDOW = {
   height: PORTRAIT_SIZE.height + BUBBLE_ROOM,
 } as const;
 export const CHAT_SIZE = { width: 400, height: 500 } as const;
+export const QUICK_ASK_SIZE = { width: 700, height: 400 } as const;
 export const CHAT_GAP = 12;
 
-export const TOGGLE_SHORTCUT = 'CommandOrControl+Alt+C';
+export const DEFAULT_TOGGLE_SHORTCUT = 'CommandOrControl+Alt+C';
+export const DEFAULT_QUICK_ASK_SHORTCUT = 'CommandOrControl+Shift+Space';
+export const TOGGLE_SHORTCUT = DEFAULT_TOGGLE_SHORTCUT;
 export const WARMUP_TIMEOUT_MS = 120_000;
 export const MAX_AUDIO_BYTES = 20 * 1024 * 1024;

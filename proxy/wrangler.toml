@@ -1,0 +1,16 @@
+name = "capricorn-proxy"
+main = "src/worker.ts"
+compatibility_date = "2025-05-01"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# Create this KV namespace once with:
+#   npx wrangler kv namespace create CAPRICORN_INVITES
+# Then paste the returned id below.
+[[kv_namespaces]]
+binding = "CAPRICORN_INVITES"
+id = "c3872a346b9f4f16b93a730dacb895b7"

@@ -33,7 +33,12 @@ export function shouldFallbackToNextModel(error: unknown): boolean {
     .join(' ')
     .toLowerCase();
 
-  if (status === 401 || /authenticationerror|invalid api key|incorrect api key/.test(details)) {
+  if (
+    status === 401 ||
+    /authenticationerror|invalid api key|incorrect api key|invite_invalid|invite_disabled|invite_expired|invite_missing|quota_exceeded/.test(
+      details
+    )
+  ) {
     return false;
   }
 
@@ -54,40 +59,52 @@ export function getFriendlyErrorMessage(error: unknown): string {
   const errorName = `${err?.name ?? ''} ${err?.cause?.name ?? ''}`.toLowerCase();
   const details = `${message} ${errorCode} ${errorName}`.toLowerCase();
 
+  if (/invite_disabled|invite code has been disabled/.test(details)) {
+    return 'That invite code has been disabled. Ask for a fresh one or add your own API key in Settings.';
+  }
+  if (/invite_expired|invite code has expired/.test(details)) {
+    return 'That invite code expired. Ask for a new one or pop your own API key into Settings.';
+  }
+  if (/invite_invalid|invite_missing|invalid invite code/.test(details)) {
+    return "That invite code didn't work. Double-check it in Settings.";
+  }
+  if (/quota_exceeded|daily .* invite limit reached/.test(details)) {
+    return "You hit today's invite limit! It resets at midnight UTC, or you can add your own API key in Settings.";
+  }
   if (/set a groq api key|missing groq api key/.test(details)) {
-    return "Uh oh, it looks like you haven't set up your Groq API key yet. Add it in Settings and we'll be back in business.";
+    return "Hey now, you haven't hooked up a Groq API key or invite code yet. Pop one into Settings so we can play!";
   }
   if (status === 401 || /authenticationerror|invalid api key|incorrect api key/.test(details)) {
-    return "That Groq API key doesn't seem to be valid. Check it in Settings, choom.";
+    return "Ooh, that Groq API key didn't work at all. Double-check it in Settings, buddy.";
   }
   if (status === 403 || /permissiondeniederror|insufficient permissions/.test(details)) {
-    return "Groq won't let me use that model with this API key. Check your key and model settings.";
+    return 'Groq locked me out of that model with this key. Check your key or model settings.';
   }
   if (status === 404 || /notfounderror|model.*not found/.test(details)) {
-    return "I couldn't find that model or page. Check the model name or the address and try again.";
+    return "Couldn't find that model or page anywhere. Check the name or link and try again.";
   }
   if (status === 429 || /ratelimiterror|rate limit|quota exceeded/.test(details)) {
-    return "Groq's a little swamped or your usage limit kicked in. Give it a moment, then try again.";
+    return "Groq's a little swamped right now, or your limit kicked in. Give it a sec and try again.";
   }
   if (status >= 500 || /internalservererror|service unavailable/.test(details)) {
-    return 'The service is having a rough moment. Give it a bit and try again, choom.';
+    return "Their servers are having a meltdown over there. Give it a moment and let's try again.";
   }
   if (errorName.includes('timeout') || /timed out|timeout|etimedout/.test(details)) {
-    return 'That took too long and timed out. Check your connection and give it another go.';
+    return 'Ugh, that took way too long and timed out. Check your connection and try again.';
   }
   if (
     /enotfound|eai_again|econnreset|econnrefused|networkerror|failed to fetch|fetch failed/.test(
       details
     )
   ) {
-    return "I can't reach the service right now. Check your internet connection and try again.";
+    return "Can't reach the network right now. Check your internet connection and let's go again.";
   }
   if (details.includes('unsupported voice recording format')) {
-    return "This recording format won't play nice with transcription. Try recording again.";
+    return "That audio format doesn't play nice with transcription. Try recording again.";
   }
   if (status === 400 || status === 422) {
-    return "Groq couldn't process that request. Check the model settings and try again.";
+    return "Groq didn't like that request. Check your model settings and give it another shot.";
   }
 
-  return 'Ugh, something went sideways on my end. Give it another shot, choom.';
+  return 'Huh, something went sideways on my end. Come on, try that again!';
 }

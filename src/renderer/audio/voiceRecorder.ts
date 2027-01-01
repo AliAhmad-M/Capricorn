@@ -159,7 +159,7 @@ export class VoiceRecorderController {
         console.error('Audio recording failed:', recorderError);
         this.active = false;
         this.releaseAudio();
-        this.callbacks.onStatusHint('Recording failed. Try again, choom.', 4000);
+        this.callbacks.onStatusHint('Recording glitched out. Try again!', 4000);
       };
 
       recorder.onstop = () => {
@@ -175,7 +175,7 @@ export class VoiceRecorderController {
       this.active = false;
       this.releaseAudio();
       console.error('Failed to start audio recording:', error);
-      this.callbacks.onStatusHint('Could not start recording. Try again, choom.', 4000);
+      this.callbacks.onStatusHint("Couldn't start recording. Try again!", 4000);
     }
   }
 

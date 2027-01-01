@@ -12,36 +12,77 @@ import type {
   ToolUsage,
 } from '../../shared/types';
 import { getChatHistoryStore } from '../history/store';
+import { resolveProxyAccess } from '../settings/proxy';
 import { normalizeModelList } from '../settings/store';
 import { defaultToolRegistry } from '../tools/registry';
+import type { ToolConfirmFn } from '../tools/types';
 import { getFriendlyErrorMessage, isToolCallFailure, shouldFallbackToNextModel } from './errors';
-import { buildSystemPrompt, POST_TOOL_VOICE_ANCHOR } from './prompt';
+import {
+  buildProactivePrompt,
+  buildSystemPrompt,
+  POST_TOOL_VISUAL_ANCHOR,
+  POST_TOOL_VOICE_ANCHOR,
+  type ProactivePromptContext,
+} from './prompt';
 import { StreamCleaner, stripReasoning } from './streamCleaner';
 import { getVoiceModels, transcribeAudio } from './stt';
-import { getTtsModels, textToSpeech, textToSpeechStream, type TtsStreamSession } from './tts';
+import {
+  cleanTextForSpeech,
+  getTtsModels,
+  textToSpeech,
+  textToSpeechStream,
+  type TtsStreamSession,
+} from './tts';
 
 const MAX_TOOL_ROUNDS = 8;
 const MAX_TOOL_RETRIES = 3;
-const MAX_HISTORY = 10;
+const MAX_HISTORY = 24;
 
 let client: Groq | null = null;
-let clientApiKey: string | null = null;
+let clientConfigKey: string | null = null;
+
+export function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { name?: string; code?: string; message?: string };
+  return (
+    err.name === 'AbortError' ||
+    err.name === 'APIUserAbortError' ||
+    err.code === 'ABORT_ERR' ||
+    /request was aborted/i.test(err.message ?? '')
+  );
+}
 
 function getClient(settings: Partial<AppSettings> = {}): Groq {
   const fromSettings = settings.groqApiKey?.trim() ?? '';
   const fromEnv = process.env['GROQ_API_KEY']?.trim() ?? '';
   const apiKey = fromSettings || fromEnv;
 
-  if (!apiKey) {
-    throw new Error('Set a Groq API key in Settings or the project .env file to use Capri.');
+  if (apiKey) {
+    const configKey = `direct:${apiKey}`;
+    if (!client || clientConfigKey !== configKey) {
+      client = new Groq({ apiKey });
+      clientConfigKey = configKey;
+    }
+    return client;
   }
 
-  if (!client || clientApiKey !== apiKey) {
-    client = new Groq({ apiKey });
-    clientApiKey = apiKey;
+  const proxy = resolveProxyAccess(settings);
+  if (proxy) {
+    const configKey = `proxy:${proxy.proxyUrl}:${proxy.inviteCode}`;
+    if (!client || clientConfigKey !== configKey) {
+      client = new Groq({
+        apiKey: 'capricorn-proxy',
+        baseURL: `${proxy.proxyUrl}/v1/groq`,
+        defaultHeaders: {
+          'X-Capricorn-Invite': proxy.inviteCode,
+        },
+      });
+      clientConfigKey = configKey;
+    }
+    return client;
   }
 
-  return client;
+  throw new Error('Set a Groq API key or friend invite code in Settings to use Capri.');
 }
 
 export function getTextModels(settings: Partial<AppSettings> = {}): string[] {
@@ -75,17 +116,33 @@ export function getConfiguration(settings: Partial<AppSettings> = {}): BrainConf
   };
 }
 
-export function trimHistory<T extends { role: string }>(conversation: readonly T[]): T[] {
+export function trimHistory<T extends { role: string; tool_calls?: unknown }>(
+  conversation: readonly T[]
+): T[] {
   const history = conversation.slice(-MAX_HISTORY);
   const firstUser = history.findIndex(message => message.role === 'user');
-  return firstUser === -1 ? [] : history.slice(firstUser);
+  if (firstUser === -1) {
+    // Keep plain proactive assistant openers when the user hasn't replied yet
+    return history.filter(message => message.role === 'assistant' && !message.tool_calls);
+  }
+  if (
+    conversation.length <= MAX_HISTORY &&
+    firstUser > 0 &&
+    history
+      .slice(0, firstUser)
+      .every(message => message.role === 'assistant' && !message.tool_calls)
+  ) {
+    return history;
+  }
+  return history.slice(firstUser);
 }
 
 async function streamCompletion(
   settings: Partial<AppSettings>,
   model: string,
   messages: ConversationMessage[],
-  onText: (delta: string) => void
+  onText: (delta: string) => void,
+  signal?: AbortSignal
 ): Promise<{ role: 'assistant'; content: string; tool_calls?: ToolCall[] }> {
   const cleaner = new StreamCleaner();
   const toolCalls: ToolCall[] = [];
@@ -101,15 +158,25 @@ async function streamCompletion(
   };
 
   try {
-    const stream = await getClient(settings).chat.completions.create({
-      model,
-      messages: messages as ChatCompletionMessageParam[],
-      tools: defaultToolRegistry.getDefinitions(),
-      temperature: 0.4,
-      stream: true,
-    });
+    const stream = await getClient(settings).chat.completions.create(
+      {
+        model,
+        messages: messages as ChatCompletionMessageParam[],
+        tools: defaultToolRegistry.getDefinitions(),
+        temperature: 0.75,
+        max_completion_tokens: 1536,
+        stream: true,
+      },
+      signal ? { signal } : undefined
+    );
 
     for await (const chunk of stream) {
+      if (signal?.aborted) {
+        const abortErr = new Error('Request was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       received = true;
@@ -176,7 +243,8 @@ async function streamCompletion(
 async function createCompletion(
   settings: Partial<AppSettings>,
   messages: ConversationMessage[],
-  onText: (delta: string) => void = () => undefined
+  onText: (delta: string) => void = () => undefined,
+  signal?: AbortSignal
 ): Promise<{ role: 'assistant'; content: string; tool_calls?: ToolCall[] }> {
   const models = getTextModels(settings);
   let lastError: Error | null = null;
@@ -185,9 +253,19 @@ async function createCompletion(
     const model = models[modelIndex]!;
 
     for (let attempt = 0; ; attempt++) {
+      if (signal?.aborted) {
+        const abortErr = new Error('Request was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+
       try {
-        return await streamCompletion(settings, model, messages, onText);
+        return await streamCompletion(settings, model, messages, onText, signal);
       } catch (error) {
+        if (isAbortError(error) || signal?.aborted) {
+          throw error;
+        }
+
         const canRetry = !(error as { partialEmitted?: boolean }).partialEmitted;
 
         if (canRetry && isToolCallFailure(error) && attempt < MAX_TOOL_RETRIES) {
@@ -246,13 +324,81 @@ async function persistChatTurn(
   }
 }
 
+export interface AskOptions {
+  signal?: AbortSignal;
+  confirm?: ToolConfirmFn;
+}
+
+export async function generateProactiveLine(
+  context: ProactivePromptContext,
+  recentConversation: readonly ConversationMessage[] = [],
+  settings: Partial<AppSettings> = {},
+  signal?: AbortSignal
+): Promise<string> {
+  const models = getTextModels(settings);
+  const { system, user } = buildProactivePrompt(context, settings);
+  const recent = recentConversation
+    .filter(
+      (m): m is { role: 'user' | 'assistant'; content: string } =>
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' &&
+        Boolean(m.content.trim())
+    )
+    .slice(-4);
+
+  const messages: ChatCompletionMessageParam[] = [
+    { role: 'system', content: system },
+    ...recent.map(m => ({ role: m.role, content: m.content })),
+    { role: 'user', content: user },
+  ];
+
+  let lastError: Error | null = null;
+  for (const model of models) {
+    if (signal?.aborted) {
+      const abortErr = new Error('Request was aborted.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    try {
+      const completion = await getClient(settings).chat.completions.create(
+        {
+          model,
+          messages,
+          temperature: 0.85,
+          max_completion_tokens: 320,
+          stream: false,
+        },
+        signal ? { signal } : undefined
+      );
+
+      const raw = completion.choices?.[0]?.message?.content ?? '';
+      const cleaned = stripReasoning(raw)
+        .replace(/\s*[—–]\s*/g, ', ')
+        .replace(/\s+/g, ' ')
+        .replace(/^["'“”]+|["'“”]+$/g, '')
+        .trim();
+
+      if (cleaned) return cleaned;
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) throw error;
+      lastError = error as Error;
+      if (!shouldFallbackToNextModel(error)) throw error;
+    }
+  }
+
+  throw lastError ?? new Error('Could not generate proactive line.');
+}
+
 export async function ask(
   query: string,
   conversation: ConversationMessage[] = [],
   settings: Partial<AppSettings> = {},
   onToolUsage: (toolUsage: ToolUsage) => void = () => undefined,
-  onText: (delta: string) => void = () => undefined
+  onText: (delta: string) => void = () => undefined,
+  options: AskOptions = {}
 ): Promise<AskResult> {
+  const { signal, confirm } = options;
   const userTimestamp = new Date().toISOString();
   const messages: ConversationMessage[] = [
     { role: 'system', content: buildSystemPrompt(settings) },
@@ -263,7 +409,15 @@ export async function ask(
   let round = 0;
 
   while (round < MAX_TOOL_ROUNDS) {
-    const msg = await createCompletion(settings, messages, onText);
+    if (signal?.aborted) {
+      return {
+        text: '',
+        messages: messages.slice(1).filter(entry => entry.role !== 'system'),
+        cancelled: true,
+      };
+    }
+
+    const msg = await createCompletion(settings, messages, onText, signal);
 
     msg.content = stripReasoning(msg.content.replace(/\s*[—–]\s*/g, ', '));
     messages.push(msg);
@@ -278,18 +432,38 @@ export async function ask(
     }
 
     for (const call of msg.tool_calls) {
+      if (signal?.aborted) {
+        return {
+          text: '',
+          messages: messages.slice(1).filter(entry => entry.role !== 'system'),
+          cancelled: true,
+        };
+      }
+
       const activity: ToolUsage = {
         id: call.id,
+        toolName: call.function.name,
         label: defaultToolRegistry.getActivityLabel(call.function.name),
         active: true,
       };
       onToolUsage(activity);
 
-      let result: ToolResult;
+      let result: ToolResult = { ok: false, error: 'Cancelled' };
       try {
-        result = await defaultToolRegistry.executeCall(call, settings);
+        result = await defaultToolRegistry.executeCall(call, settings, {
+          ...(signal ? { signal } : {}),
+          ...(confirm ? { confirm } : {}),
+        });
       } finally {
-        onToolUsage({ ...activity, active: false });
+        onToolUsage({ ...activity, active: false, ok: result.ok });
+      }
+
+      if (signal?.aborted) {
+        return {
+          text: '',
+          messages: messages.slice(1).filter(entry => entry.role !== 'system'),
+          cancelled: true,
+        };
       }
 
       if (!result.ok) {
@@ -312,13 +486,13 @@ export async function ask(
     }
     messages.push({
       role: 'system',
-      content: POST_TOOL_VOICE_ANCHOR,
+      content: settings.speechEnabled === false ? POST_TOOL_VISUAL_ANCHOR : POST_TOOL_VOICE_ANCHOR,
     });
 
     round++;
   }
 
-  const fallbackText = 'Got stuck, choom. Try again.';
+  const fallbackText = 'Hit a snag there. Come on, try that again!';
   await persistChatTurn(query, fallbackText, userTimestamp);
   return {
     text: fallbackText,
@@ -328,6 +502,7 @@ export async function ask(
 
 export {
   buildSystemPrompt,
+  cleanTextForSpeech,
   getFriendlyErrorMessage,
   isToolCallFailure,
   shouldFallbackToNextModel,

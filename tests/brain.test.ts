@@ -32,14 +32,26 @@ describe('brain error classification', () => {
 });
 
 describe('brain history and prompt helpers', () => {
-  it('trims history to last 10 messages starting on a user turn', () => {
-    const messages = Array.from({ length: 14 }, (_, idx) => ({
+  it('trims history to last 24 messages starting on a user turn', () => {
+    const messages = Array.from({ length: 30 }, (_, idx) => ({
       role: idx % 2 === 0 ? 'assistant' : 'user',
       content: `msg-${idx}`,
     }));
     const trimmed = trimHistory(messages);
-    expect(trimmed.length).toBeLessThanOrEqual(10);
+    expect(trimmed.length).toBeLessThanOrEqual(24);
     expect(trimmed[0]?.role).toBe('user');
+  });
+
+  it('preserves leading proactive assistant openers before the user replies', () => {
+    const opener = [{ role: 'assistant', content: 'Missed me already?' }];
+    expect(trimHistory(opener)).toEqual(opener);
+
+    const shortChat = [
+      { role: 'assistant', content: 'Missed me already?' },
+      { role: 'user', content: 'Who said I missed you?' },
+      { role: 'assistant', content: 'Oh please.' },
+    ];
+    expect(trimHistory(shortChat)).toEqual(shortChat);
   });
 
   it('resolves configured text models with deduplication', () => {

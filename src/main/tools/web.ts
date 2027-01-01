@@ -1,5 +1,7 @@
 import * as cheerio from 'cheerio';
 
+import type { AppSettings } from '../../shared/types';
+import { resolveProxyAccess } from '../settings/proxy';
 import type { ToolSpec } from './types';
 
 const MAX_CONTENT_CHARS = 6000;
@@ -194,14 +196,56 @@ async function searchBrave(query: string, apiKey: string): Promise<SearchResult[
     }));
 }
 
-async function webSearch(query: unknown, configuredApiKey?: string): Promise<string> {
+async function searchBraveViaProxy(
+  query: string,
+  proxyUrl: string,
+  inviteCode: string
+): Promise<SearchResult[] | null> {
+  const url = new URL(`${proxyUrl}/v1/brave/search`);
+  url.searchParams.set('q', query);
+  url.searchParams.set('count', String(MAX_SEARCH_RESULTS));
+
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', 'X-Capricorn-Invite': inviteCode },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+
+  if (res.status === 503 || res.status === 429) {
+    return null;
+  }
+  if (!res.ok) throw new Error(`Search failed: HTTP ${res.status}`);
+
+  const data = (await res.json()) as BraveSearchResponse;
+  return (data.web?.results ?? [])
+    .filter((item): item is { title?: string; url: string; description?: string } =>
+      Boolean(item.url)
+    )
+    .map(item => ({
+      title: item.title ?? '',
+      url: item.url,
+      snippet: String(item.description ?? '').replace(/<[^>]+>/g, ''),
+    }));
+}
+
+async function webSearch(query: unknown, settings: Partial<AppSettings> = {}): Promise<string> {
   if (typeof query !== 'string' || !query.trim()) {
     throw new Error('A search query is required.');
   }
 
   const q = query.trim().slice(0, 200);
-  const apiKey = (configuredApiKey?.trim() ?? '') || (process.env['BRAVE_API_KEY']?.trim() ?? '');
-  const results = apiKey ? await searchBrave(q, apiKey) : await searchDuckDuckGo(q);
+  const apiKey =
+    (settings.braveApiKey?.trim() ?? '') || (process.env['BRAVE_API_KEY']?.trim() ?? '');
+
+  let results: SearchResult[];
+  if (apiKey) {
+    results = await searchBrave(q, apiKey);
+  } else {
+    const proxy = resolveProxyAccess(settings);
+    const proxied = proxy
+      ? await searchBraveViaProxy(q, proxy.proxyUrl, proxy.inviteCode).catch(() => null)
+      : null;
+    results = proxied && proxied.length > 0 ? proxied : await searchDuckDuckGo(q);
+  }
 
   if (results.length === 0) {
     throw new Error(
@@ -264,6 +308,6 @@ export const webTools: ToolSpec[] = [
         },
       },
     },
-    execute: async (args, { settings }) => webSearch(args['query'], settings.braveApiKey),
+    execute: async (args, { settings }) => webSearch(args['query'], settings),
   },
 ];

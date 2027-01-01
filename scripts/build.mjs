@@ -46,3 +46,16 @@ fs.copyFileSync(
   path.join(root, 'src', 'renderer', 'settings.css'),
   path.join(distRendererDir, 'settings.css')
 );
+
+// 4. Optional build-time default proxy URL (never any API keys/secrets)
+const bakedProxyUrl = (process.env.CAPRICORN_PROXY_URL || '').trim();
+if (bakedProxyUrl) {
+  const distSharedDir = path.join(distDir, 'shared');
+  fs.mkdirSync(distSharedDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(distSharedDir, 'proxyDefault.json'),
+    `${JSON.stringify({ proxyUrl: bakedProxyUrl })}\n`,
+    'utf8'
+  );
+  console.log(`Baked default proxy URL into dist/shared/proxyDefault.json`);
+}

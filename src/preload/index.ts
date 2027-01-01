@@ -5,6 +5,8 @@ import type {
   CapriSettingsAPI,
   CapriState,
   CapriWindowAPI,
+  ConfirmationRequest,
+  ProactiveEvent,
   ToolUsage,
   TranscriptEntry,
 } from '../shared/types';
@@ -28,6 +30,11 @@ function listenVoid(channel: string, callback: () => void): () => void {
 const capriApi: CapriAPI = {
   warmup: () => ipcRenderer.invoke('capri:warmup'),
   ask: (query, options) => ipcRenderer.invoke('capri:ask', query, options),
+  cancel: () => ipcRenderer.send('capri:cancel'),
+  respondConfirmation: (id, decision) =>
+    ipcRenderer.send('capri:confirm-response', { id, decision }),
+  openExternalUrl: url => ipcRenderer.invoke('capri:open-external', url),
+  openLocalPath: targetPath => ipcRenderer.invoke('capri:open-local-path', targetPath),
   newChat: () => ipcRenderer.invoke('capri:new-chat'),
   listChats: () => ipcRenderer.invoke('capri:list-chats'),
   openChat: sessionId => ipcRenderer.invoke('capri:open-chat', sessionId),
@@ -45,15 +52,21 @@ const capriApi: CapriAPI = {
   onAudioEnd: callback => listen<{ turnId: number }>('capri:audio-end', callback),
   onAudioError: callback =>
     listen<{ turnId: number; error: string }>('capri:audio-error', callback),
+  onConfirmRequest: callback => listen<ConfirmationRequest>('capri:confirm-request', callback),
+  onConfirmResolved: callback => listen<{ id: string }>('capri:confirm-resolved', callback),
+  onProactive: callback => listen<ProactiveEvent>('capri:proactive', callback),
+  triggerProactiveTest: () => ipcRenderer.invoke('capri:proactive-test'),
 };
 
 const capriWindowApi: CapriWindowAPI = {
   showFull: () => ipcRenderer.send('win:full'),
   showPortrait: () => ipcRenderer.send('win:portrait'),
   openSettings: () => ipcRenderer.send('win:settings-open'),
+  notifySettingsReady: () => ipcRenderer.send('win:settings-ready'),
   closeSettings: () => ipcRenderer.send('win:settings-close'),
   toggleChat: () => ipcRenderer.send('win:chat-toggle'),
   closeChat: () => ipcRenderer.send('win:chat-close'),
+  closeQuickAsk: () => ipcRenderer.send('win:quick-ask-close'),
   dragStart: () => ipcRenderer.send('win:drag-start'),
   dragMove: () => ipcRenderer.send('win:drag-move'),
   dragEnd: () => ipcRenderer.send('win:drag-end'),
@@ -67,6 +80,7 @@ const capriWindowApi: CapriWindowAPI = {
   onSettingsOpen: callback => listenVoid('capri:settings-open', callback),
   onSettingsClose: callback => listenVoid('capri:settings-close', callback),
   onSpeechEnabled: callback => listen<boolean>('capri:speech-enabled', callback),
+  onChatVisibility: callback => listen<boolean>('capri:chat-visibility', callback),
 };
 
 const capriSettingsApi: CapriSettingsAPI = {
@@ -76,11 +90,18 @@ const capriSettingsApi: CapriSettingsAPI = {
   setGroqTextModels: models => ipcRenderer.invoke('settings:set-groq-text-models', models),
   setGroqVoiceModels: models => ipcRenderer.invoke('settings:set-groq-voice-models', models),
   setFishApiKey: apiKey => ipcRenderer.invoke('settings:set-fish-api-key', apiKey),
+  setProxyAccess: options => ipcRenderer.invoke('settings:set-proxy-access', options),
+  checkInviteStatus: () => ipcRenderer.invoke('settings:check-invite-status'),
   setFishVoiceId: voiceId => ipcRenderer.invoke('settings:set-fish-voice-id', voiceId),
   setFishTtsModels: models => ipcRenderer.invoke('settings:set-fish-tts-models', models),
   setUserName: userName => ipcRenderer.invoke('settings:set-user-name', userName),
   setRequireStart: requireStart => ipcRenderer.invoke('settings:set-require-start', requireStart),
   setStartInMini: startInMini => ipcRenderer.invoke('settings:set-start-in-mini', startInMini),
+  setMinimizeToTray: minimizeToTray =>
+    ipcRenderer.invoke('settings:set-minimize-to-tray', minimizeToTray),
+  setLaunchAtLogin: launchAtLogin =>
+    ipcRenderer.invoke('settings:set-launch-at-login', launchAtLogin),
+  setShortcuts: shortcuts => ipcRenderer.invoke('settings:set-shortcuts', shortcuts),
   selectStartDirectory: () => ipcRenderer.invoke('capri-settings:select-start-directory'),
   setStartDirectory: directory =>
     ipcRenderer.invoke('capri-settings:set-start-directory', directory),
@@ -92,6 +113,7 @@ const capriSettingsApi: CapriSettingsAPI = {
   selectExecutables: () => ipcRenderer.invoke('capri-settings:select-executables'),
   setSoftwarePaths: paths => ipcRenderer.invoke('capri-settings:set-software-paths', paths),
   setSpeechEnabled: enabled => ipcRenderer.invoke('settings:set-speech-enabled', enabled),
+  setProactive: proactive => ipcRenderer.invoke('settings:set-proactive', proactive),
   setTimeZone: timeZone => ipcRenderer.invoke('settings:set-time-zone', timeZone),
 };
 

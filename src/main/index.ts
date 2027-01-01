@@ -3,35 +3,137 @@ import * as path from 'path';
 
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 
-import { app, globalShortcut, session } from 'electron';
+import { app, session } from 'electron';
 
-import { TOGGLE_SHORTCUT } from '../shared/constants';
-import { registerIpcHandlers } from './ipc/handlers';
+import { registerIpcHandlers, type IpcController } from './ipc/handlers';
+import { applyLoginItemSetting } from './lifecycle/autostart';
+import { createShortcutManager } from './lifecycle/shortcuts';
+import { createTrayController, type TrayController } from './lifecycle/tray';
+import { createProactiveEngine, type ProactiveEngine } from './proactive/engine';
 import { getSettingsStore } from './settings/store';
 import { createWindowManager } from './windows/windowManager';
 
 app.setAppUserModelId('com.ali.capricorn');
 
-const windows = createWindowManager();
-registerIpcHandlers(windows);
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+}
 
-void app.whenReady().then(async () => {
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    const isAppPage = webContents.getURL().split('?')[0] === windows.rendererUrl;
-    const requestsAudio = permission === 'media';
-    callback(isAppPage && requestsAudio);
-  });
+const settingsStore = getSettingsStore();
+let trayController: TrayController | null = null;
+let ipcController: IpcController | null = null;
+let proactiveEngine: ProactiveEngine | null = null;
 
-  const settingsStore = getSettingsStore();
-  try {
-    await settingsStore.load();
-  } catch (error) {
-    console.error('Failed to load settings:', (error as Error).message);
-  }
-
-  windows.createWindows(settingsStore.get().startInMini);
-  globalShortcut.register(TOGGLE_SHORTCUT, () => windows.toggleView());
+const windows = createWindowManager({
+  shouldMinimizeToTray: () => settingsStore.get().minimizeToTray,
+  canDismissQuickAskOnBlur: () => !(ipcController?.isBusyOrConfirming() ?? false),
+  onQuitRequested: () => {
+    windows.setQuitting(true);
+    app.quit();
+  },
 });
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
-app.on('window-all-closed', () => app.quit());
+const shortcuts = createShortcutManager({
+  onToggleView: () => windows.toggleView(),
+  onQuickAsk: () => windows.toggleQuickAsk(ipcController?.getTranscript() ?? []),
+});
+
+if (hasSingleInstanceLock) {
+  ipcController = registerIpcHandlers(windows, {
+    onTrayStateChanged: () => trayController?.refreshMenu(),
+    onUserActivity: () => proactiveEngine?.notifyUserChat(),
+    onProactiveTest: async () => {
+      if (!proactiveEngine) return { ok: false, error: 'Proactive banter is still starting up.' };
+      const res = await proactiveEngine.fireTrigger('random_banter', { bypassCooldown: true });
+      return res.fired
+        ? { ok: true, ...(res.text ? { text: res.text } : {}) }
+        : { ok: false, error: 'Capri is busy right now.' };
+    },
+    getShortcutStatus: () => shortcuts.getStatus(),
+    onShortcutsChanged: next => shortcuts.apply(next),
+  });
+
+  app.on('second-instance', () => {
+    windows.restoreFromTray();
+  });
+
+  app.on('before-quit', () => {
+    windows.setQuitting(true);
+  });
+
+  void app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      const isAppPage = webContents.getURL().split('?')[0] === windows.rendererUrl;
+      const requestsAudio = permission === 'media';
+      callback(isAppPage && requestsAudio);
+    });
+
+    try {
+      await settingsStore.load();
+    } catch (error) {
+      console.error('Failed to load settings:', (error as Error).message);
+    }
+
+    const currentSettings = settingsStore.get();
+    applyLoginItemSetting(currentSettings.launchAtLogin);
+    windows.createWindows(currentSettings.startInMini);
+
+    trayController = createTrayController({
+      getState: () => {
+        const s = settingsStore.get();
+        return {
+          speechEnabled: s.speechEnabled,
+          launchAtLogin: s.launchAtLogin,
+        };
+      },
+      onOpenFull: () => windows.showFull(),
+      onQuickAsk: () => windows.toggleQuickAsk(ipcController?.getTranscript() ?? []),
+      onShowPortrait: () => windows.showPortrait(),
+      onHideToTray: () => windows.hideToTray(),
+      onToggleDefault: () => windows.restoreFromTray(),
+      onToggleSpeech: async enabled => {
+        await settingsStore.update({ speechEnabled: enabled });
+        windows.broadcast('capri:speech-enabled', enabled);
+        trayController?.refreshMenu();
+      },
+      onToggleLaunchAtLogin: async enabled => {
+        await settingsStore.update({ launchAtLogin: enabled });
+        applyLoginItemSetting(enabled);
+        trayController?.refreshMenu();
+      },
+      onOpenSettings: () => windows.openSettingsFromTray(),
+      onQuit: () => {
+        windows.setQuitting(true);
+        app.quit();
+      },
+    });
+
+    shortcuts.apply({
+      toggleViewShortcut: currentSettings.toggleViewShortcut,
+      quickAskShortcut: currentSettings.quickAskShortcut,
+    });
+
+    proactiveEngine = createProactiveEngine({
+      getSettings: () => settingsStore.get(),
+      getRecentConversation: () => ipcController?.getHistory() ?? [],
+      isBusy: () => ipcController?.isBusyOrConfirming() ?? false,
+      onDeliver: payload => ipcController?.deliverProactiveMessage(payload),
+    });
+    proactiveEngine.start();
+  });
+
+  app.on('will-quit', () => {
+    proactiveEngine?.stop();
+    proactiveEngine = null;
+    shortcuts.unregisterAll();
+    trayController?.destroy();
+    trayController = null;
+  });
+
+  app.on('window-all-closed', () => {
+    if (!settingsStore.get().minimizeToTray) {
+      app.quit();
+    }
+  });
+}

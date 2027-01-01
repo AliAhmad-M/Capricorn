@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import type { CapriState, ToolUsage, TranscriptEntry } from '../../shared/types';
+import type {
+  CapriState,
+  ConfirmationDecision,
+  ConfirmationRequest,
+  TranscriptEntry,
+} from '../../shared/types';
 import { VoiceRecorderController } from '../audio/voiceRecorder';
+import { ConfirmationCard } from './ConfirmationCard';
 import { HistoryDrawer } from './HistoryDrawer';
+import { MarkdownMessage } from './MarkdownMessage';
+import { ToolActivityList, type ToolActivityItem } from './ToolActivityList';
 
 interface ChatPanelProps {
   view: string;
@@ -10,15 +18,20 @@ interface ChatPanelProps {
   busy: boolean;
   transcript: TranscriptEntry[];
   streamingText: string | null;
-  activeTools: ToolUsage[];
-  hasGroqApiKey: boolean;
+  toolActivities: ToolActivityItem[];
+  confirmations: ConfirmationRequest[];
+  hasBrainAccess: boolean;
+  defaultProxyUrl: string;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
   onSend: (query: string) => Promise<void>;
+  onCancel: () => void;
+  onRespondConfirmation: (id: string, decision: ConfirmationDecision) => void;
   onNewChat: () => Promise<void>;
   onSessionOpened: (entries: TranscriptEntry[]) => void;
   onActiveCleared: () => void;
   onQuickSaveApiKey: (apiKey: string) => Promise<void>;
+  onQuickSaveInviteCode: (inviteCode: string, proxyUrl?: string) => Promise<void>;
   onOpenSettings: () => void;
   onDockClick: () => void;
   onBusyOverride: (busy: boolean) => void;
@@ -31,15 +44,20 @@ export function ChatPanel({
   busy,
   transcript,
   streamingText,
-  activeTools,
-  hasGroqApiKey,
+  toolActivities,
+  confirmations,
+  hasBrainAccess,
+  defaultProxyUrl,
   historyOpen,
   onHistoryOpenChange,
   onSend,
+  onCancel,
+  onRespondConfirmation,
   onNewChat,
   onSessionOpened,
   onActiveCleared,
   onQuickSaveApiKey,
+  onQuickSaveInviteCode,
   onOpenSettings,
   onDockClick,
   onBusyOverride,
@@ -48,28 +66,54 @@ export function ChatPanel({
   const [inputValue, setInputValue] = useState('');
   const [placeholder, setPlaceholder] = useState('Type a request');
   const [recording, setRecording] = useState(false);
+  const [onboardingMode, setOnboardingMode] = useState<'invite' | 'apikey'>(
+    defaultProxyUrl ? 'invite' : 'apikey'
+  );
   const [onboardingKey, setOnboardingKey] = useState('');
+  const [onboardingInvite, setOnboardingInvite] = useState('');
+  const [onboardingProxyUrl, setOnboardingProxyUrl] = useState(defaultProxyUrl);
   const [onboardingError, setOnboardingError] = useState('');
   const [savingKey, setSavingKey] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const logRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const meterRef = useRef<HTMLCanvasElement>(null);
   const placeholderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recorderRef = useRef<VoiceRecorderController | null>(null);
+  const promptHistoryRef = useRef<string[]>([]);
+  const historyCursorRef = useRef(-1);
 
   const onSendRef = useRef(onSend);
   const onBusyOverrideRef = useRef(onBusyOverride);
   onSendRef.current = onSend;
   onBusyOverrideRef.current = onBusyOverride;
 
+  const defaultPlaceholder = 'Type a request';
+
   const showHint = (message: string, durationMs = 3000) => {
     if (placeholderTimerRef.current) clearTimeout(placeholderTimerRef.current);
     setPlaceholder(message);
     placeholderTimerRef.current = setTimeout(() => {
-      setPlaceholder('Type a request');
+      setPlaceholder(defaultPlaceholder);
     }, durationMs);
   };
+
+  // Auto-grow multi-line textarea height without showing scrollbars until max height
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const baseHeight = view === 'chat' ? 42 : 44;
+    if (!inputValue) {
+      el.style.height = `${baseHeight}px`;
+      el.style.overflowY = 'hidden';
+      return;
+    }
+    el.style.height = `${baseHeight}px`;
+    const nextHeight = Math.min(Math.max(baseHeight, el.scrollHeight), 120);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+  }, [inputValue, view]);
 
   useEffect(() => {
     const controller = new VoiceRecorderController({
@@ -79,9 +123,9 @@ export function ChatPanel({
           const rect = inputRef.current.getBoundingClientRect();
           const dpr = window.devicePixelRatio || 1;
           meterRef.current.style.width = `${rect.width}px`;
-          meterRef.current.style.height = `${rect.height}px`;
+          meterRef.current.style.height = `${Math.max(42, rect.height)}px`;
           meterRef.current.width = Math.round(rect.width * dpr);
-          meterRef.current.height = Math.round(rect.height * dpr);
+          meterRef.current.height = Math.round(Math.max(42, rect.height) * dpr);
         }
         setRecording(active);
       },
@@ -103,7 +147,7 @@ export function ChatPanel({
             return;
           }
           const text = result.text.trim();
-          setPlaceholder('Type a request');
+          setPlaceholder(defaultPlaceholder);
           onBusyOverrideRef.current(false);
           if (text) {
             await onSendRef.current(text);
@@ -112,7 +156,7 @@ export function ChatPanel({
           }
         } catch (error) {
           console.error('Voice transcription failed:', error);
-          showHint('Transcription failed. Give it another shot, choom.', 4000);
+          showHint('Transcription failed. Try that again!', 4000);
           onBusyOverrideRef.current(false);
         }
       },
@@ -125,11 +169,11 @@ export function ChatPanel({
     };
   }, []);
 
-  // Auto-scroll chat log when messages, streaming text, or tool usage change
+  // Auto-scroll chat log when messages, streaming text, tools, or confirmations change
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [transcript, streamingText, activeTools]);
+  }, [transcript, streamingText, toolActivities, confirmations]);
 
   // Focus input when requested or when turn finishes
   useEffect(() => {
@@ -138,12 +182,70 @@ export function ChatPanel({
     }
   }, [busy, historyOpen, focusTrigger]);
 
-  const handleSubmit = (event: Event) => {
-    event.preventDefault();
+  const submitQuery = () => {
+    if (busy) return;
     const query = inputValue.trim();
-    if (!query || busy) return;
+    if (!query) return;
+    promptHistoryRef.current = [query, ...promptHistoryRef.current.slice(0, 29)];
+    historyCursorRef.current = -1;
     setInputValue('');
     void onSend(query);
+  };
+
+  const handleSubmit = (event: Event) => {
+    event.preventDefault();
+    if (busy) return;
+    submitQuery();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      submitQuery();
+      return;
+    }
+
+    if (event.key === 'Escape' && busy) {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+      return;
+    }
+
+    const el = inputRef.current;
+    if (!el) return;
+
+    if (event.key === 'ArrowUp' && el.selectionStart === 0 && el.selectionEnd === 0) {
+      const history = promptHistoryRef.current;
+      if (history.length === 0) return;
+      const nextCursor = Math.min(history.length - 1, historyCursorRef.current + 1);
+      historyCursorRef.current = nextCursor;
+      setInputValue(history[nextCursor] ?? '');
+      event.preventDefault();
+    } else if (event.key === 'ArrowDown' && historyCursorRef.current >= 0) {
+      const nextCursor = historyCursorRef.current - 1;
+      historyCursorRef.current = nextCursor;
+      setInputValue(nextCursor < 0 ? '' : (promptHistoryRef.current[nextCursor] ?? ''));
+      event.preventDefault();
+    }
+  };
+
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDragOver(false);
+    if (busy) return;
+    const files = event.dataTransfer?.files;
+    if (!files || files.length === 0) return;
+    const paths: string[] = [];
+    for (const rawFile of Array.from(files)) {
+      const file = rawFile as File & { path?: string };
+      if (file.path) paths.push(`"${file.path}"`);
+      else if (file.name) paths.push(file.name);
+    }
+    if (paths.length > 0) {
+      setInputValue(prev => (prev ? `${prev} ${paths.join(' ')}` : paths.join(' ')));
+      inputRef.current?.focus();
+    }
   };
 
   const handleMicClick = () => {
@@ -154,8 +256,39 @@ export function ChatPanel({
     else void recorder.start();
   };
 
+  useEffect(() => {
+    if (defaultProxyUrl) {
+      setOnboardingProxyUrl(prev => prev || defaultProxyUrl);
+      setOnboardingMode('invite');
+    }
+  }, [defaultProxyUrl]);
+
   const handleOnboardingSubmit = async (event: Event) => {
     event.preventDefault();
+    if (onboardingMode === 'invite') {
+      const code = onboardingInvite.trim();
+      const url = (onboardingProxyUrl || defaultProxyUrl).trim();
+      if (!url) {
+        setOnboardingError('Enter the proxy URL shared with your invite.');
+        return;
+      }
+      if (!code) {
+        setOnboardingError('Paste your friend invite code to get started.');
+        return;
+      }
+      setSavingKey(true);
+      setOnboardingError('');
+      try {
+        await onQuickSaveInviteCode(code, url);
+        setOnboardingInvite('');
+      } catch (error) {
+        setOnboardingError((error as Error).message || 'Could not activate invite code.');
+      } finally {
+        setSavingKey(false);
+      }
+      return;
+    }
+
     const trimmed = onboardingKey.trim();
     if (!trimmed) {
       setOnboardingError('Paste your Groq API key to get started.');
@@ -250,35 +383,113 @@ export function ChatPanel({
           />
 
           <div id="log" class="log" aria-live="polite" hidden={historyOpen} ref={logRef}>
-            {transcript.length === 0 && streamingText === null && activeTools.length === 0 ? (
-              !hasGroqApiKey ? (
+            {transcript.length === 0 &&
+            streamingText === null &&
+            toolActivities.length === 0 &&
+            confirmations.length === 0 ? (
+              !hasBrainAccess ? (
                 <div class="onboarding-card">
-                  <h2 class="onboarding-title">Connect Capri&apos;s Brain</h2>
-                  <p class="onboarding-copy">
-                    Add your Groq API key to start chatting with Capri. Keys are stored encrypted on
-                    your PC via Windows DPAPI.
-                  </p>
-                  <form class="onboarding-form" onSubmit={e => void handleOnboardingSubmit(e)}>
-                    <input
-                      class="onboarding-input"
-                      type="password"
-                      autocomplete="off"
-                      placeholder="gsk_..."
-                      value={onboardingKey}
-                      disabled={savingKey}
-                      onInput={e => {
-                        setOnboardingKey((e.target as HTMLInputElement).value);
+                  <h2 class="onboarding-title">Connect Capri</h2>
+                  <div class="onboarding-tabs" role="tablist" aria-label="Setup method">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={onboardingMode === 'invite'}
+                      class={`small-button${onboardingMode === 'invite' ? ' active' : ''}`}
+                      onClick={() => {
+                        setOnboardingMode('invite');
                         setOnboardingError('');
                       }}
-                    />
-                    <button class="small-button" type="submit" disabled={savingKey}>
-                      {savingKey ? 'Saving...' : 'Save key'}
+                    >
+                      Friend invite code
                     </button>
-                  </form>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={onboardingMode === 'apikey'}
+                      class={`small-button${onboardingMode === 'apikey' ? ' active' : ''}`}
+                      onClick={() => {
+                        setOnboardingMode('apikey');
+                        setOnboardingError('');
+                      }}
+                    >
+                      Own Groq API key
+                    </button>
+                  </div>
+
+                  {onboardingMode === 'invite' ? (
+                    <>
+                      <p class="onboarding-copy">
+                        Enter your friend invite code to start chatting right away—no API keys
+                        needed.
+                      </p>
+                      <form
+                        class="onboarding-form onboarding-form--stack"
+                        onSubmit={e => void handleOnboardingSubmit(e)}
+                      >
+                        {!defaultProxyUrl && (
+                          <input
+                            class="onboarding-input"
+                            type="url"
+                            autocomplete="off"
+                            placeholder="https://capricorn-proxy....workers.dev"
+                            value={onboardingProxyUrl}
+                            disabled={savingKey}
+                            onInput={e => {
+                              setOnboardingProxyUrl((e.target as HTMLInputElement).value);
+                              setOnboardingError('');
+                            }}
+                          />
+                        )}
+                        <div class="onboarding-form">
+                          <input
+                            class="onboarding-input"
+                            type="text"
+                            autocomplete="off"
+                            spellcheck={false}
+                            placeholder="CAPRI-XXXX-XXXX"
+                            value={onboardingInvite}
+                            disabled={savingKey}
+                            onInput={e => {
+                              setOnboardingInvite((e.target as HTMLInputElement).value);
+                              setOnboardingError('');
+                            }}
+                          />
+                          <button class="small-button" type="submit" disabled={savingKey}>
+                            {savingKey ? 'Checking...' : 'Activate'}
+                          </button>
+                        </div>
+                      </form>
+                    </>
+                  ) : (
+                    <>
+                      <p class="onboarding-copy">
+                        Add your Groq API key to start chatting with Capri. Keys are stored
+                        encrypted on your PC via Windows DPAPI.
+                      </p>
+                      <form class="onboarding-form" onSubmit={e => void handleOnboardingSubmit(e)}>
+                        <input
+                          class="onboarding-input"
+                          type="password"
+                          autocomplete="off"
+                          placeholder="gsk_..."
+                          value={onboardingKey}
+                          disabled={savingKey}
+                          onInput={e => {
+                            setOnboardingKey((e.target as HTMLInputElement).value);
+                            setOnboardingError('');
+                          }}
+                        />
+                        <button class="small-button" type="submit" disabled={savingKey}>
+                          {savingKey ? 'Saving...' : 'Save key'}
+                        </button>
+                      </form>
+                    </>
+                  )}
                   {onboardingError && <p class="onboarding-error">{onboardingError}</p>}
                   <div class="onboarding-actions">
                     <span class="settings-optional">
-                      Optional: configure Fish Audio voice &amp; apps in Settings.
+                      Optional: configure voice &amp; apps in Settings.
                     </span>
                     <button class="small-button" type="button" onClick={onOpenSettings}>
                       Open Settings
@@ -294,36 +505,50 @@ export function ChatPanel({
               <>
                 {transcript.map((entry, idx) => (
                   <div key={idx} class={`msg ${entry.who}`}>
-                    {entry.text}
+                    {entry.who === 'capri' ? <MarkdownMessage text={entry.text} /> : entry.text}
                   </div>
                 ))}
-                {activeTools.map(tool => (
-                  <div key={tool.id} class="msg tool-usage">
-                    - {tool.label}
-                  </div>
+                <ToolActivityList items={toolActivities} />
+                {confirmations.map(req => (
+                  <ConfirmationCard key={req.id} request={req} onRespond={onRespondConfirmation} />
                 ))}
-                {streamingText !== null && <div class="msg capri typing">{streamingText}</div>}
+                {streamingText !== null && (
+                  <div class="msg capri">
+                    <MarkdownMessage text={streamingText} typing />
+                  </div>
+                )}
               </>
             )}
           </div>
 
           <form
             id="form"
-            class="composer"
+            class={`composer${dragOver ? ' is-drag-over' : ''}`}
             autocomplete="off"
             hidden={historyOpen}
             onSubmit={handleSubmit}
+            onDragOver={e => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
           >
-            <input
+            <textarea
               ref={inputRef}
               id="input"
-              type="text"
-              placeholder={placeholder}
+              class="composer-textarea"
+              rows={1}
+              placeholder={busy ? 'Press Esc or Stop to cancel...' : placeholder}
               aria-label="Request"
               value={inputValue}
               disabled={busy}
               hidden={recording}
-              onInput={e => setInputValue((e.target as HTMLInputElement).value)}
+              onInput={e => {
+                setInputValue((e.target as HTMLTextAreaElement).value);
+                historyCursorRef.current = -1;
+              }}
+              onKeyDown={handleKeyDown}
             />
             <canvas
               ref={meterRef}
@@ -332,17 +557,25 @@ export function ChatPanel({
               hidden={!recording}
               aria-hidden="true"
             />
-            <button
-              class="send"
-              type="submit"
-              aria-label="Send request"
-              title="Send"
-              disabled={busy}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="M2 21 23 12 2 3v7l15 2-15 2z" />
-              </svg>
-            </button>
+            {busy ? (
+              <button
+                class="send send--stop"
+                type="button"
+                aria-label="Stop response"
+                title="Stop (Esc)"
+                onClick={onCancel}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <rect x="6" y="6" width="12" height="12" />
+                </svg>
+              </button>
+            ) : (
+              <button class="send" type="submit" aria-label="Send request" title="Send (Enter)">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M2 21 23 12 2 3v7l15 2-15 2z" />
+                </svg>
+              </button>
+            )}
             <button
               class={`composer-mic${recording ? ' recording' : ''}`}
               type="button"

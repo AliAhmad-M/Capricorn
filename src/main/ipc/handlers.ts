@@ -1,31 +1,43 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 
 import {
+  DEFAULT_QUICK_ASK_SHORTCUT,
+  DEFAULT_TOGGLE_SHORTCUT,
   MAX_API_KEY_LENGTH,
   MAX_AUDIO_BYTES,
   MAX_NICKNAME_LENGTH,
+  MAX_PROXY_URL_LENGTH,
   MAX_USER_NAME_LENGTH,
   WARMUP_TIMEOUT_MS,
 } from '../../shared/constants';
 import type {
   AppSettings,
   ConversationMessage,
+  ProactiveEvent,
+  ProactiveTrigger,
+  ShortcutRegistrationStatus,
   ToolUsage,
   TranscriptEntry,
 } from '../../shared/types';
 import * as brain from '../brain';
 import { getChatHistoryStore } from '../history/store';
+import { applyLoginItemSetting } from '../lifecycle/autostart';
+import { normalizeAccelerator } from '../lifecycle/shortcuts';
+import { checkInviteStatus, normalizeProxyUrl, resolveEffectiveProxyUrl } from '../settings/proxy';
 import { buildSecretStatus } from '../settings/secrets';
 import {
   getSettingsStore,
   isConfiguredExecutable,
   isValidTimeZone,
+  normalizeProactiveFrequency,
+  normalizeProactiveSource,
   normalizeUserName,
   validateModelList,
 } from '../settings/store';
+import { createConfirmationBroker } from '../tools/confirmations';
 import type { WindowManager } from '../windows/windowManager';
 
 function sendTo(webContents: Electron.WebContents | null, channel: string, payload: unknown): void {
@@ -34,7 +46,32 @@ function sendTo(webContents: Electron.WebContents | null, channel: string, paylo
   }
 }
 
-export function registerIpcHandlers(windows: WindowManager): void {
+export interface IpcHandlerOptions {
+  onTrayStateChanged?: () => void;
+  onUserActivity?: () => void;
+  onProactiveTest?: () => Promise<{ ok: boolean; text?: string; error?: string }>;
+  getShortcutStatus?: () => ShortcutRegistrationStatus;
+  onShortcutsChanged?: (shortcuts: {
+    toggleViewShortcut: string;
+    quickAskShortcut: string;
+  }) => ShortcutRegistrationStatus;
+}
+
+export interface IpcController {
+  getTranscript: () => TranscriptEntry[];
+  getHistory: () => ConversationMessage[];
+  isBusyOrConfirming: () => boolean;
+  deliverProactiveMessage: (payload: {
+    text: string;
+    trigger: ProactiveTrigger;
+    source: 'llm' | 'local';
+  }) => Promise<void>;
+}
+
+export function registerIpcHandlers(
+  windows: WindowManager,
+  options: IpcHandlerOptions = {}
+): IpcController {
   const settingsStore = getSettingsStore();
 
   let history: ConversationMessage[] = [];
@@ -42,10 +79,25 @@ export function registerIpcHandlers(windows: WindowManager): void {
   let warmupPromise: Promise<boolean> | null = null;
   let turnCounter = 0;
   let activeSpeech: brain.TtsStreamSession | null = null;
+  let activeTurnController: AbortController | null = null;
+
+  const confirmations = createConfirmationBroker({
+    onRequest: request => windows.broadcast('capri:confirm-request', request),
+    onResolved: id => windows.broadcast('capri:confirm-resolved', { id }),
+  });
 
   function stopSpeech(): void {
     activeSpeech?.cancel();
     activeSpeech = null;
+  }
+
+  function cancelActiveTurn(): void {
+    if (activeTurnController) {
+      activeTurnController.abort();
+      activeTurnController = null;
+    }
+    confirmations.rejectAllPending();
+    stopSpeech();
   }
 
   function resetWarmup(): void {
@@ -83,10 +135,16 @@ export function registerIpcHandlers(windows: WindowManager): void {
     text: string,
     settings: AppSettings,
     onToolUsage: (toolUsage: ToolUsage) => void,
-    onText: (delta: string) => void
+    onText: (delta: string) => void,
+    signal: AbortSignal
   ): Promise<Awaited<ReturnType<typeof brain.ask>>> {
-    const result = await brain.ask(text, [...history], settings, onToolUsage, onText);
-    if (Array.isArray(result.messages)) history = result.messages;
+    const result = await brain.ask(text, [...history], settings, onToolUsage, onText, {
+      signal,
+      confirm: params => confirmations.request(params, signal),
+    });
+    if (Array.isArray(result.messages) && !result.cancelled) {
+      history = result.messages;
+    }
     return result;
   }
 
@@ -94,14 +152,18 @@ export function registerIpcHandlers(windows: WindowManager): void {
     text: string,
     settings: AppSettings,
     onToolUsage: (toolUsage: ToolUsage) => void,
-    onText: (delta: string) => void
+    onText: (delta: string) => void,
+    signal: AbortSignal
   ): Promise<Awaited<ReturnType<typeof brain.ask>>> {
     try {
-      return await runBrain(text, settings, onToolUsage, onText);
+      return await runBrain(text, settings, onToolUsage, onText, signal);
     } catch (error) {
+      if (brain.isAbortError(error) || signal.aborted) {
+        return { text: '', messages: [...history], cancelled: true };
+      }
       if (!/No user query/i.test((error as Error).message)) throw error;
       history = [];
-      return await runBrain(text, settings, onToolUsage, onText);
+      return await runBrain(text, settings, onToolUsage, onText, signal);
     }
   }
 
@@ -175,8 +237,17 @@ export function registerIpcHandlers(windows: WindowManager): void {
 
   // --- Settings IPC ---
 
+  const getShortcutStatus = (): ShortcutRegistrationStatus =>
+    options.getShortcutStatus?.() ?? {
+      toggleViewRegistered: true,
+      quickAskRegistered: true,
+    };
+
   ipcMain.handle('settings:get', () =>
-    settingsStore.toRendererSettings(brain.getConfiguration(settingsStore.get()))
+    settingsStore.toRendererSettings(
+      brain.getConfiguration(settingsStore.get()),
+      getShortcutStatus()
+    )
   );
 
   ipcMain.handle('settings:set-speech-enabled', async (_event, enabled: unknown) => {
@@ -187,7 +258,43 @@ export function registerIpcHandlers(windows: WindowManager): void {
     await settingsStore.update({ speechEnabled: enabled });
     if (!enabled) stopSpeech();
     windows.broadcast('capri:speech-enabled', enabled);
+    options.onTrayStateChanged?.();
     return { speechEnabled: enabled };
+  });
+
+  ipcMain.handle('settings:set-proactive', async (_event, raw: unknown) => {
+    if (!raw || typeof raw !== 'object') {
+      throw new Error('Invalid proactive settings.');
+    }
+
+    const input = raw as {
+      proactiveEnabled?: unknown;
+      proactiveFrequency?: unknown;
+      proactiveSource?: unknown;
+    };
+    const current = settingsStore.get();
+    const patch: Partial<AppSettings> = {};
+
+    if (input.proactiveEnabled !== undefined) {
+      if (typeof input.proactiveEnabled !== 'boolean') {
+        throw new Error('Proactive banter must be turned on or off.');
+      }
+      patch.proactiveEnabled = input.proactiveEnabled;
+    }
+    if (input.proactiveFrequency !== undefined) {
+      patch.proactiveFrequency = normalizeProactiveFrequency(input.proactiveFrequency);
+    }
+    if (input.proactiveSource !== undefined) {
+      patch.proactiveSource = normalizeProactiveSource(input.proactiveSource);
+    }
+
+    const updated = Object.keys(patch).length > 0 ? await settingsStore.update(patch) : current;
+
+    return {
+      proactiveEnabled: updated.proactiveEnabled,
+      proactiveFrequency: updated.proactiveFrequency,
+      proactiveSource: updated.proactiveSource,
+    };
   });
 
   ipcMain.handle('settings:set-groq-api-key', async (_event, apiKey: unknown) => {
@@ -247,6 +354,55 @@ export function registerIpcHandlers(windows: WindowManager): void {
     };
   });
 
+  ipcMain.handle('settings:set-proxy-access', async (_event, raw: unknown) => {
+    if (!raw || typeof raw !== 'object') {
+      throw new Error('Invalid invite settings.');
+    }
+
+    const input = raw as { proxyUrl?: unknown; inviteCode?: unknown };
+    const patch: Partial<AppSettings> = {};
+
+    if (input.proxyUrl !== undefined) {
+      if (typeof input.proxyUrl !== 'string' || input.proxyUrl.length > MAX_PROXY_URL_LENGTH) {
+        throw new Error(`Proxy URL must be ${MAX_PROXY_URL_LENGTH} characters or fewer.`);
+      }
+      patch.proxyUrl = normalizeProxyUrl(input.proxyUrl);
+    }
+
+    if (input.inviteCode !== undefined) {
+      if (typeof input.inviteCode !== 'string' || input.inviteCode.length > MAX_API_KEY_LENGTH) {
+        throw new Error(`Invite code must be ${MAX_API_KEY_LENGTH} characters or fewer.`);
+      }
+      patch.inviteCode = input.inviteCode.trim().toUpperCase();
+    }
+
+    const updated =
+      Object.keys(patch).length > 0 ? await settingsStore.update(patch) : settingsStore.get();
+    resetWarmup();
+
+    const inviteCodeStatus = buildSecretStatus('inviteCode', updated.inviteCode);
+    const groqApiKeyStatus = buildSecretStatus('groqApiKey', updated.groqApiKey);
+    const effectiveProxyUrl = resolveEffectiveProxyUrl(updated);
+    const hasInviteCode = inviteCodeStatus.configured;
+    const hasBrainAccess =
+      groqApiKeyStatus.configured || (hasInviteCode && Boolean(effectiveProxyUrl));
+
+    const quota = hasInviteCode && effectiveProxyUrl ? await checkInviteStatus(updated) : undefined;
+
+    return {
+      proxyUrl: updated.proxyUrl,
+      effectiveProxyUrl,
+      hasInviteCode,
+      hasBrainAccess,
+      inviteCodeStatus,
+      ...(quota ? { quota } : {}),
+    };
+  });
+
+  ipcMain.handle('settings:check-invite-status', async () =>
+    checkInviteStatus(settingsStore.get())
+  );
+
   ipcMain.handle('settings:set-fish-tts-models', async (_event, models: unknown) => {
     const updated = await settingsStore.update({
       fishTtsModels: validateModelList(models, 'TTS'),
@@ -297,6 +453,61 @@ export function registerIpcHandlers(windows: WindowManager): void {
 
     await settingsStore.update({ startInMini });
     return { startInMini };
+  });
+
+  ipcMain.handle('settings:set-minimize-to-tray', async (_event, minimizeToTray: unknown) => {
+    if (typeof minimizeToTray !== 'boolean') {
+      throw new Error('Minimize to tray must be enabled or disabled.');
+    }
+
+    await settingsStore.update({ minimizeToTray });
+    return { minimizeToTray };
+  });
+
+  ipcMain.handle('settings:set-launch-at-login', async (_event, launchAtLogin: unknown) => {
+    if (typeof launchAtLogin !== 'boolean') {
+      throw new Error('Launch at login must be enabled or disabled.');
+    }
+
+    await settingsStore.update({ launchAtLogin });
+    applyLoginItemSetting(launchAtLogin);
+    options.onTrayStateChanged?.();
+    return { launchAtLogin };
+  });
+
+  ipcMain.handle('settings:set-shortcuts', async (_event, raw: unknown) => {
+    if (!raw || typeof raw !== 'object') {
+      throw new Error('Invalid shortcut settings.');
+    }
+
+    const input = raw as { toggleViewShortcut?: unknown; quickAskShortcut?: unknown };
+    const current = settingsStore.get();
+
+    const toggleViewShortcut =
+      input.toggleViewShortcut !== undefined
+        ? normalizeAccelerator(input.toggleViewShortcut, DEFAULT_TOGGLE_SHORTCUT)
+        : current.toggleViewShortcut;
+    const quickAskShortcut =
+      input.quickAskShortcut !== undefined
+        ? normalizeAccelerator(input.quickAskShortcut, DEFAULT_QUICK_ASK_SHORTCUT)
+        : current.quickAskShortcut;
+
+    if (toggleViewShortcut.toLowerCase() === quickAskShortcut.toLowerCase()) {
+      throw new Error('Toggle View and Quick Ask shortcuts cannot be the same.');
+    }
+
+    const updated = await settingsStore.update({ toggleViewShortcut, quickAskShortcut });
+    const shortcutStatus =
+      options.onShortcutsChanged?.({
+        toggleViewShortcut: updated.toggleViewShortcut,
+        quickAskShortcut: updated.quickAskShortcut,
+      }) ?? getShortcutStatus();
+
+    return {
+      toggleViewShortcut: updated.toggleViewShortcut,
+      quickAskShortcut: updated.quickAskShortcut,
+      shortcutStatus,
+    };
   });
 
   ipcMain.handle(
@@ -410,6 +621,13 @@ export function registerIpcHandlers(windows: WindowManager): void {
 
   ipcMain.handle('capri:warmup', () => warmUp());
 
+  ipcMain.handle('capri:proactive-test', async () => {
+    if (!options.onProactiveTest) {
+      return { ok: false, error: 'Proactive banter is not running.' };
+    }
+    return options.onProactiveTest();
+  });
+
   ipcMain.handle('capri:speak', async (_event, text: unknown) => {
     if (typeof text !== 'string') {
       throw new Error('Text must be a string.');
@@ -453,9 +671,48 @@ export function registerIpcHandlers(windows: WindowManager): void {
   });
 
   ipcMain.on('capri:stop-speech', stopSpeech);
+  ipcMain.on('capri:cancel', cancelActiveTurn);
+
+  ipcMain.on('capri:confirm-response', (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { id, decision } = payload as { id?: unknown; decision?: unknown };
+    if (typeof id !== 'string') return;
+    if (decision !== 'allow' && decision !== 'allow-session' && decision !== 'deny') return;
+    confirmations.respond(id, decision);
+  });
+
+  ipcMain.handle('capri:open-external', async (_event, rawUrl: unknown) => {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+      return { ok: false, error: 'Invalid URL.' };
+    }
+    try {
+      const parsed = new URL(rawUrl.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, error: 'Only HTTP and HTTPS links can be opened.' };
+      }
+      await shell.openExternal(parsed.href);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('capri:open-local-path', async (_event, rawPath: unknown) => {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) {
+      return { ok: false, error: 'Invalid file path.' };
+    }
+    try {
+      const failure = await shell.openPath(rawPath.trim());
+      if (failure) return { ok: false, error: failure };
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
+  });
 
   ipcMain.handle('capri:new-chat', () => {
-    stopSpeech();
+    cancelActiveTurn();
+    confirmations.clearSessionAllowances();
     history = [];
     transcript.length = 0;
     const sessionId = getChatHistoryStore().startNewSession();
@@ -612,23 +869,29 @@ export function registerIpcHandlers(windows: WindowManager): void {
     return getChatHistoryStore().search(query.trim(), { limit: 20, reload: true });
   });
 
-  ipcMain.handle('capri:ask', async (event, query: unknown, options?: { speak?: boolean }) => {
+  ipcMain.handle('capri:ask', async (event, query: unknown, askOptions?: { speak?: boolean }) => {
+    // Barge-in: cancel any in-flight generation or speech from a previous turn
+    cancelActiveTurn();
+    options.onUserActivity?.();
+
     const textQuery = typeof query === 'string' ? query : '';
     const settings = settingsStore.get();
     const sender = event.sender;
     const turnId = ++turnCounter;
-    const speak = options?.speak === true && settings.speechEnabled;
+    const speak = askOptions?.speak === true && settings.speechEnabled;
+
+    const controller = new AbortController();
+    activeTurnController = controller;
 
     transcript.push({ who: 'you', text: textQuery });
     windows.broadcast('capri:sync', transcript, sender);
-
-    stopSpeech();
 
     let speech: brain.TtsStreamSession | null = null;
     let speechTried = false;
 
     const startSpeech = () => {
-      if (speechTried || !speak || !settingsStore.get().speechEnabled) return;
+      if (controller.signal.aborted || speechTried || !speak || !settingsStore.get().speechEnabled)
+        return;
       speechTried = true;
 
       try {
@@ -662,22 +925,47 @@ export function registerIpcHandlers(windows: WindowManager): void {
 
     let streamed = '';
     const onText = (delta: string) => {
+      if (controller.signal.aborted) return;
       streamed += delta;
       windows.broadcast('capri:text-delta', { turnId, text: streamed });
-      startSpeech();
-      if (speech && activeSpeech === speech) {
-        speech.push(delta);
+      const speakable = brain.cleanTextForSpeech(delta);
+      if (speakable.trim()) {
+        startSpeech();
+        if (speech && activeSpeech === speech) {
+          speech.push(speakable);
+        }
       }
     };
 
     let reply = '';
+    let cancelled = false;
     try {
       const onToolUsage = (toolUsage: ToolUsage) =>
         windows.broadcast('capri:tool-usage', toolUsage);
-      reply = (await askBrain(textQuery, settings, onToolUsage, onText)).text ?? '';
+      const result = await askBrain(textQuery, settings, onToolUsage, onText, controller.signal);
+      cancelled = result.cancelled === true || controller.signal.aborted;
+      reply = result.text ?? '';
     } catch (error) {
-      console.error('Assistant request failed:', error);
-      reply = brain.getFriendlyErrorMessage(error);
+      if (brain.isAbortError(error) || controller.signal.aborted) {
+        cancelled = true;
+      } else {
+        console.error('Assistant request failed:', error);
+        reply = brain.getFriendlyErrorMessage(error);
+      }
+    } finally {
+      if (activeTurnController === controller) {
+        activeTurnController = null;
+      }
+    }
+
+    if (cancelled) {
+      stopSpeech();
+      const partial = streamed.trim();
+      if (partial) {
+        transcript.push({ who: 'capri', text: partial });
+      }
+      windows.broadcast('capri:sync', transcript, sender);
+      return { text: partial, turnId, cancelled: true };
     }
 
     if (speech && activeSpeech === speech) {
@@ -699,9 +987,11 @@ export function registerIpcHandlers(windows: WindowManager): void {
   ipcMain.on('win:full', () => windows.showFull());
   ipcMain.on('win:portrait', () => windows.showPortrait());
   ipcMain.on('win:settings-open', () => windows.openSettingsFromPortrait());
+  ipcMain.on('win:settings-ready', () => windows.onSettingsReady());
   ipcMain.on('win:settings-close', () => windows.closeSettings());
   ipcMain.on('win:chat-toggle', () => windows.toggleChat(transcript));
   ipcMain.on('win:chat-close', () => windows.closeChat());
+  ipcMain.on('win:quick-ask-close', () => windows.closeQuickAsk());
   ipcMain.on('win:drag-start', () => windows.dragStart());
   ipcMain.on('win:drag-move', () => windows.dragMove());
   ipcMain.on('win:drag-end', () => windows.dragEnd());
@@ -709,4 +999,72 @@ export function registerIpcHandlers(windows: WindowManager): void {
   ipcMain.on('win:ignore-mouse', (_event, ignore: unknown) =>
     windows.setIgnoreMouse(ignore === true)
   );
+
+  async function deliverProactiveMessage(payload: {
+    text: string;
+    trigger: ProactiveTrigger;
+    source: 'llm' | 'local';
+  }): Promise<void> {
+    const clean = payload.text.trim();
+    if (!clean) return;
+    if (activeTurnController !== null || confirmations.hasPending()) return;
+
+    const turnId = ++turnCounter;
+    history.push({ role: 'assistant', content: clean });
+    transcript.push({ who: 'capri', text: clean });
+
+    try {
+      await getChatHistoryStore().append('assistant', clean);
+    } catch (error) {
+      console.error('[capri:proactive] failed to persist proactive message:', error);
+    }
+
+    windows.broadcast('capri:sync', transcript);
+
+    const event: ProactiveEvent = {
+      turnId,
+      text: clean,
+      trigger: payload.trigger,
+      source: payload.source,
+      showBubble: !windows.isChatOpen(),
+    };
+    windows.broadcast('capri:proactive', event);
+
+    const currentSettings = settingsStore.get();
+    const audioTarget = windows.getPrimaryAudioTarget();
+    const speakable = brain.cleanTextForSpeech(clean);
+
+    if (currentSettings.speechEnabled && audioTarget && speakable.trim()) {
+      stopSpeech();
+      try {
+        const session = brain.textToSpeechStream(currentSettings, {
+          onAudio: chunk => sendTo(audioTarget, 'capri:audio-chunk', { turnId, chunk }),
+          onError: error => {
+            console.error('Proactive Fish Audio stream failed:', error.message);
+            sendTo(audioTarget, 'capri:audio-error', {
+              turnId,
+              error: brain.getFriendlyErrorMessage(error),
+            });
+          },
+        });
+        activeSpeech = session;
+        sendTo(audioTarget, 'capri:audio-start', { turnId, sampleRate: brain.TTS_SAMPLE_RATE });
+        session.push(speakable);
+        session.end();
+        void session.done.then(() => {
+          if (activeSpeech === session) activeSpeech = null;
+          sendTo(audioTarget, 'capri:audio-end', { turnId });
+        });
+      } catch (error) {
+        console.error('Could not start proactive speech:', (error as Error).message);
+      }
+    }
+  }
+
+  return {
+    getTranscript: () => [...transcript],
+    getHistory: () => [...history],
+    isBusyOrConfirming: () => activeTurnController !== null || confirmations.hasPending(),
+    deliverProactiveMessage,
+  };
 }

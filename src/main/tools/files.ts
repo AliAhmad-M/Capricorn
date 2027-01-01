@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { createSubstringMatcher } from '../history/stringMatch';
-import { guardedTool, UserError, type ToolSpec } from './types';
+import { guardedTool, UserError, type ToolConfirmFn, type ToolSpec } from './types';
 
 const MAX_LIST_ENTRIES = 100;
 const MAX_FIND_RESULTS = 30;
@@ -48,7 +48,21 @@ function getElectron(): ElectronBridge | null {
   }
 }
 
-async function confirmAction(message: string, detail: string): Promise<void> {
+async function confirmAction(
+  confirm: ToolConfirmFn | undefined,
+  toolName: string,
+  title: string,
+  detail: string,
+  risk: 'write' | 'destructive' = 'write'
+): Promise<void> {
+  if (confirm) {
+    const allowed = await confirm({ toolName, title, detail, risk });
+    if (!allowed) {
+      throw new UserError('The user declined, so nothing was changed.');
+    }
+    return;
+  }
+
   const dialog = getElectron()?.dialog;
   if (!dialog) {
     throw new UserError('Could not ask for confirmation, so nothing was changed.');
@@ -60,7 +74,7 @@ async function confirmAction(message: string, detail: string): Promise<void> {
     defaultId: 1,
     cancelId: 1,
     title: 'Capricorn',
-    message,
+    message: title,
     detail,
   });
 
@@ -608,7 +622,7 @@ export const fileTools: ToolSpec[] = [
         },
       },
     },
-    execute: guardedTool(async (args, { settings }) => {
+    execute: guardedTool(async (args, { settings, confirm }) => {
       const requested = asString(args['path']);
       const content = args['content'];
       const append = args['append'] === true;
@@ -634,8 +648,11 @@ export const fileTools: ToolSpec[] = [
 
       const replacing = !append && (await exists(target));
       await confirmAction(
-        append ? 'Append to this file?' : replacing ? 'Replace this file?' : 'Create this file?',
-        target
+        confirm,
+        'write_text_file',
+        append ? 'Append to file' : replacing ? 'Replace file' : 'Create file',
+        target,
+        'write'
       );
 
       await (append ? fs.appendFile : fs.writeFile)(target, content, 'utf8');
@@ -696,7 +713,7 @@ export const fileTools: ToolSpec[] = [
         },
       },
     },
-    execute: guardedTool(async (args, { settings }) => {
+    execute: guardedTool(async (args, { settings, confirm }) => {
       const source = asString(args['source']);
       const destination = asString(args['destination']);
       const overwrite = args['overwrite'] === true;
@@ -710,7 +727,7 @@ export const fileTools: ToolSpec[] = [
         return `${to} already exists. Ask the user whether to replace it, then call again with overwrite set to true.`;
       }
 
-      await confirmAction('Copy this item?', `${from}\n -> ${to}`);
+      await confirmAction(confirm, 'copy_item', 'Copy item', `${from}\n→ ${to}`, 'write');
       await fs.cp(from, to, { recursive: true, force: overwrite, errorOnExist: !overwrite });
       return `Copied ${from} to ${to}.`;
     }),
@@ -739,7 +756,7 @@ export const fileTools: ToolSpec[] = [
         },
       },
     },
-    execute: guardedTool(async (args, { settings }) => {
+    execute: guardedTool(async (args, { settings, confirm }) => {
       const source = asString(args['source']);
       const destination = asString(args['destination']);
       const overwrite = args['overwrite'] === true;
@@ -757,7 +774,7 @@ export const fileTools: ToolSpec[] = [
         return `${to} already exists. Ask the user whether to replace it, then call again with overwrite set to true.`;
       }
 
-      await confirmAction('Move this item?', `${from}\n -> ${to}`);
+      await confirmAction(confirm, 'move_item', 'Move item', `${from}\n→ ${to}`, 'write');
       try {
         await fs.rename(from, to);
       } catch (error) {
@@ -794,7 +811,7 @@ export const fileTools: ToolSpec[] = [
         },
       },
     },
-    execute: guardedTool(async (args, { settings }) => {
+    execute: guardedTool(async (args, { settings, confirm }) => {
       const requested = asString(args['path']);
       const confirmed = args['confirmed'] === true;
 
@@ -809,7 +826,7 @@ export const fileTools: ToolSpec[] = [
         return `Not deleted yet. Ask the user to confirm deleting ${target}, then call again with confirmed set to true.`;
       }
 
-      await confirmAction('Move this to the Recycle Bin?', target);
+      await confirmAction(confirm, 'delete_item', 'Move to Recycle Bin', target, 'destructive');
       const shell = getElectron()?.shell;
       if (!shell?.trashItem) {
         throw new UserError('The Recycle Bin is unavailable, so nothing was deleted.');

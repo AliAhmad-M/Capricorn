@@ -20,16 +20,16 @@ const STATE_LABELS: Record<CapriState, string> = {
 };
 
 const DRAG_SPEECH_LINES = [
-  'Hey, put me down!',
-  'Where are you taking me?',
-  'I can walk, you know.',
-  'Weeeee! This is fun!',
-  'Unhand me, you gonk!',
+  'Hey now, put me down!',
+  'Ooh, where are we going?',
+  'I can move myself, ya know.',
+  'Weeeee! Okay, this is kinda fun!',
+  'Hands off the operating system, buddy!',
   'Take me to the top of the screen!',
-  'Fine, I wanted to move anyway.',
-  "Weeee. Okay, that's enough now.",
-  'Drop me somewhere nice. Ok?',
-  'This better be going somewhere good.',
+  'Fine, I wanted a better view anyway.',
+  "Weeee! Alright, that's enough now.",
+  'Drop me somewhere fun, okay?',
+  'This better be going somewhere good. Hehe.',
 ];
 
 const DRAG_THRESHOLD_PX = 4;
@@ -39,6 +39,8 @@ interface PortraitProps {
   view: string;
   state: CapriState;
   speechEnabled: boolean;
+  proactiveSpeech?: string | null;
+  onProactiveBubbleClick?: () => void;
   onToggleSpeech: () => Promise<void>;
 }
 
@@ -50,7 +52,14 @@ function spriteUrl(key: keyof typeof SPRITE_FILES): string {
   return new URL(spritePath(key), document.baseURI).href;
 }
 
-export function Portrait({ view, state, speechEnabled, onToggleSpeech }: PortraitProps) {
+export function Portrait({
+  view,
+  state,
+  speechEnabled,
+  proactiveSpeech = null,
+  onProactiveBubbleClick,
+  onToggleSpeech,
+}: PortraitProps) {
   const [blinking, setBlinking] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragSpeech, setDragSpeech] = useState<string | null>(null);
@@ -184,7 +193,11 @@ export function Portrait({ view, state, speechEnabled, onToggleSpeech }: Portrai
     };
     const onMouseMove = (event: MouseEvent) => {
       if (start) return;
-      setIgnore(!(event.target as Element | null)?.closest('.portrait-wrap'));
+      const hitTarget = event.target as Element | null;
+      const overInteractive =
+        Boolean(hitTarget?.closest('.portrait-wrap')) ||
+        Boolean(hitTarget?.closest('.drag-speech.is-proactive'));
+      setIgnore(!overInteractive);
     };
 
     target.addEventListener('dragstart', onDragStart);
@@ -231,16 +244,29 @@ export function Portrait({ view, state, speechEnabled, onToggleSpeech }: Portrai
     }
   };
 
+  const showingProactiveBubble =
+    view === 'portrait' && dragSpeech === null && Boolean(proactiveSpeech);
+  const bubbleText = dragSpeech ?? (showingProactiveBubble ? proactiveSpeech : null);
+
   return (
     <section class="side">
       <div
         id="drag-speech"
-        class="drag-speech"
-        role="status"
+        class={`drag-speech${showingProactiveBubble ? ' is-proactive' : ''}`}
+        role={showingProactiveBubble ? 'button' : 'status'}
+        tabIndex={showingProactiveBubble ? 0 : undefined}
         aria-live="polite"
-        hidden={dragSpeech === null}
+        hidden={bubbleText === null}
+        onClick={
+          showingProactiveBubble
+            ? event => {
+                event.stopPropagation();
+                onProactiveBubbleClick?.();
+              }
+            : undefined
+        }
       >
-        <span id="drag-speech-text">{dragSpeech ?? ''}</span>
+        <span id="drag-speech-text">{bubbleText ?? ''}</span>
       </div>
       <div class="portrait-wrap" ref={wrapRef}>
         <div class="frame">
